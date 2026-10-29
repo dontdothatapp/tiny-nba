@@ -12,6 +12,30 @@ const CHORDS = [
 const PENTA = [72, 74, 76, 79, 81, 84];
 const midi = (n) => 440 * 2 ** ((n - 69) / 12);
 
+// A tenth of a second of silence as a WAV data URL.
+function silentWav() {
+  const rate = 8000;
+  const n = 800;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  v.setUint32(4, 36 + n * 2, true);
+  str(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  str(36, 'data');
+  v.setUint32(40, n * 2, true);
+  let bin = '';
+  for (const b of new Uint8Array(buf)) bin += String.fromCharCode(b);
+  return `data:audio/wav;base64,${btoa(bin)}`;
+}
+
 export class Sound {
   constructor() {
     this.ctx = null;
@@ -35,10 +59,13 @@ export class Sound {
     }
   }
 
+  // Call from any tap or key press: browsers only start audio after one,
+  // and iOS can suspend or interrupt it again later.
   unlock() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
+      this.allowInSilentMode();
       this.ctx = new AC();
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.8;
@@ -53,7 +80,30 @@ export class Sound {
       this.startAmbience();
       this.startMusic();
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    if (this.silentLoop?.paused) this.silentLoop.play().catch(() => {});
+  }
+
+  // iPhones in silent mode mute Web Audio unless the page asks for a
+  // "playback" audio session, the way a video does. Safari 16.4+ has an API
+  // for that; older iOS switches over when an <audio> element is playing,
+  // so we loop a short silent clip there.
+  allowInSilentMode() {
+    try {
+      if (navigator.audioSession) {
+        navigator.audioSession.type = 'playback';
+        return;
+      }
+    } catch {
+      /* not allowed here */
+    }
+    if (!/iPhone|iPad|iPod/.test(navigator.userAgent)) return;
+    const el = document.createElement('audio');
+    el.src = silentWav();
+    el.loop = true;
+    el.setAttribute('playsinline', '');
+    this.silentLoop = el;
+    el.play().catch(() => {});
   }
 
   setMuted(m) {

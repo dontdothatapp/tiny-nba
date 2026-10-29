@@ -121,9 +121,14 @@ async function boot() {
     }),
   );
   syncSound();
-  // Browsers only allow sound after a tap or key press.
-  window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
-  window.addEventListener('keydown', () => audio.unlock(), { once: true });
+  // Browsers only allow sound after a tap or key press, and iOS is picky about
+  // which events count, so try on all of them until audio is running.
+  const wake = () => {
+    if (audio.ctx?.state !== 'running') audio.unlock();
+  };
+  for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+    window.addEventListener(type, wake, { capture: true, passive: true });
+  }
 
   function show(name) {
     screen = name;
