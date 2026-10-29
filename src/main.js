@@ -1,0 +1,228 @@
+import * as THREE from 'three';
+import { buildCourt } from './court.js';
+import { Game } from './game.js';
+import { UI } from './ui.js';
+import { Sound } from './audio.js';
+import { Input } from './input.js';
+import { CameraRig } from './camera.js';
+import { DIFFICULTY, MODES } from './config.js';
+
+const $ = (s) => document.querySelector(s);
+const STORE_KEY = 'tiny-hoops-settings';
+const DEFAULTS = { mode: '1v1', difficulty: 'pro', target: 11 };
+
+function loadSettings() {
+  try {
+    const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) || '{}') };
+    if (!MODES[s.mode]) s.mode = DEFAULTS.mode;
+    if (!DIFFICULTY[s.difficulty]) s.difficulty = DEFAULTS.difficulty;
+    return s;
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+function saveSettings(s) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(s));
+  } catch {
+    /* storage blocked */
+  }
+}
+
+async function fontsReady() {
+  if (!document.fonts) return;
+  try {
+    await Promise.race([document.fonts.load('64px "Lilita One"'), new Promise((r) => setTimeout(r, 1500))]);
+  } catch {
+    /* fall back to system fonts */
+  }
+}
+
+async function boot() {
+  await fontsReady();
+  const canvas = $('#scene');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 140);
+  const rig = new CameraRig(camera);
+  const court = buildCourt(scene, renderer);
+  const ui = new UI();
+  const audio = new Sound();
+  const game = new Game({ scene, court, ui, audio, rig });
+  const settings = loadSettings();
+  let screen = 'menu';
+  const input = new Input({ onPause: () => togglePause() });
+  document.body.classList.toggle('touch', input.touchMode);
+
+  function resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    rig.resize(w, h);
+    ui.resize(w, h);
+    document.body.classList.toggle('portrait', w / h < 0.85);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function bindSeg(id, key, parse = (v) => v) {
+    const buttons = $(id).querySelectorAll('button');
+    const sync = () => buttons.forEach((b) => b.setAttribute('aria-pressed', String(String(settings[key]) === b.dataset.v)));
+    buttons.forEach((b) =>
+      b.addEventListener('click', () => {
+        settings[key] = parse(b.dataset.v);
+        saveSettings(settings);
+        sync();
+        audio.unlock();
+        audio.click();
+        if (key === 'mode' && screen === 'menu') startDemo();
+      }),
+    );
+    sync();
+  }
+  bindSeg('#opt-mode', 'mode');
+  bindSeg('#opt-level', 'difficulty');
+  bindSeg('#opt-target', 'target', Number);
+
+  function syncSound() {
+    document.querySelectorAll('.sound-toggle').forEach((b) => {
+      b.setAttribute('aria-pressed', String(!audio.muted));
+      b.querySelector('span').textContent = audio.muted ? 'Sound off' : 'Sound on';
+    });
+  }
+  document.querySelectorAll('.sound-toggle').forEach((b) =>
+    b.addEventListener('click', () => {
+      audio.unlock();
+      audio.setMuted(!audio.muted);
+      syncSound();
+      audio.click();
+    }),
+  );
+  syncSound();
+
+  function show(name) {
+    screen = name;
+    $('#menu').hidden = name !== 'menu';
+    $('#pause').hidden = name !== 'pause';
+    $('#over').hidden = name !== 'over';
+    $('#hud').hidden = !(name === 'play' || name === 'pause' || name === 'over');
+    $('#controls').hidden = name !== 'play';
+    input.enabled = name === 'play';
+    rig.menu = name === 'menu';
+    audio.setDucked(name !== 'play');
+    if (name !== 'play') input.reset();
+  }
+
+  function startDemo() {
+    ui.clearPops();
+    game.paused = false;
+    game.start({ mode: settings.mode, difficulty: 'pro', target: 21, demo: true });
+  }
+
+  function startGame() {
+    audio.unlock();
+    document.activeElement?.blur?.();
+    ui.clearPops();
+    game.paused = false;
+    game.start({ mode: settings.mode, difficulty: settings.difficulty, target: settings.target, demo: false });
+    show('play');
+    audio.setDucked(false);
+    audio.whistle();
+  }
+
+  function togglePause() {
+    if (screen === 'play') {
+      game.paused = true;
+      show('pause');
+    } else if (screen === 'pause') {
+      game.paused = false;
+      show('play');
+    }
+  }
+
+  function toMenu() {
+    show('menu');
+    startDemo();
+  }
+
+  game.onOver = (winner, teams) => {
+    if (game.demo) {
+      setTimeout(() => screen === 'menu' && startDemo(), 800);
+      return;
+    }
+    const won = winner === 0;
+    $('#over-title').textContent = won ? 'YOU WIN' : 'CPU WINS';
+    $('#over').classList.toggle('lost', !won);
+    $('#over-eyebrow').textContent = `Final · ${MODES[game.mode].label} · ${game.diff.label}`;
+    $('#final0').textContent = teams[0].score;
+    $('#final1').textContent = teams[1].score;
+    const s0 = teams[0].stats;
+    const s1 = teams[1].stats;
+    const pct = (m, a) => (a ? `${m}/${a}` : '0/0');
+    const rows = [
+      ['Field goals', pct(s0.fgm, s0.fga), pct(s1.fgm, s1.fga)],
+      ['2-pointers', pct(s0.twoM, s0.twoA), pct(s1.twoM, s1.twoA)],
+      ['Dunks', s0.dunks, s1.dunks],
+      ['Blocks', s0.blocks, s1.blocks],
+      ['Steals', s0.steals, s1.steals],
+    ];
+    $('#stats-body').innerHTML = rows.map((r) => `<tr><th scope="row">${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+    setTimeout(() => {
+      if (game.phase === 'over' && !game.demo) show('over');
+    }, 900);
+  };
+
+  $('#btn-play').addEventListener('click', startGame);
+  $('#btn-pause').addEventListener('click', togglePause);
+  $('#btn-resume').addEventListener('click', togglePause);
+  $('#btn-restart').addEventListener('click', startGame);
+  $('#btn-quit').addEventListener('click', toMenu);
+  $('#btn-again').addEventListener('click', startGame);
+  $('#btn-menu').addEventListener('click', toMenu);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && screen === 'play') togglePause();
+  });
+
+  show('menu');
+  startDemo();
+  document.body.classList.add('ready');
+
+  // Fixed-step simulation, render every frame.
+  const STEP = 1 / 60;
+  let acc = 0;
+  let last = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    input.poll();
+    const simDt = game.paused ? 0 : dt;
+    if (!game.paused) {
+      acc += dt;
+      let n = 0;
+      while (acc >= STEP && n < 6) {
+        game.update(STEP, input);
+        input.consumeEdges();
+        acc -= STEP;
+        n++;
+      }
+      if (n === 6) acc = 0;
+    }
+    game.render(simDt);
+    court.update(now / 1000, simDt);
+    rig.update(dt, game.ball.pos, now / 1000);
+    ui.update(simDt, camera, game);
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(frame);
+
+  // Exposed for automated smoke tests.
+  window.__tinyHoops = { game, startGame, settings, show, input };
+}
+
+boot();
