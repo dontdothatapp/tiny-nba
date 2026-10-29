@@ -5,40 +5,62 @@ import {
   HEIGHTS,
   BALL_R,
   SHOT_CLOCK,
-  METER_TIME,
-  METER_PERFECT,
-  METER_PERFECT_WINDOW,
-  METER_GOOD_WINDOW,
-  METER_AUTO_RELEASE,
+  SLOT,
+  MODS,
   MODES,
   DIFFICULTY,
   PALETTE,
   distToHoop,
   isBeyondArc,
-  makeChance,
+  rimR,
   clamp,
   rand,
   pick,
+  damp,
 } from './config.js';
 import { Player } from './player.js';
 import { Ball } from './ball.js';
 import { thinkAI } from './ai.js';
+import { evaluate, shuffledStrip, OUTCOMES } from './slots.js';
 
 const HOOP = COURT.hoop;
 const tmp = new THREE.Vector3();
+const MOD_DEFAULTS = { ...MODS };
 
 const JERSEY_NUMBERS = [
   [1, 7, 23],
   [3, 11, 30],
 ];
 
+// Court events: a few possessions of weirdness, announced on the check.
+const EVENTS = [
+  { title: 'MOON GRAVITY', sub: 'Floaty jumps, floaty shots', mods: { gravity: 0.42 } },
+  { title: 'BIG HEAD MODE', sub: 'Same skills, bigger heads', mods: { heads: 1.75 } },
+  { title: 'MEGA HOOP', sub: 'Huge rim, friendlier reels', mods: { hoop: 1.65 } },
+  { title: 'BOUNCY COURT', sub: 'Boing', mods: { bounce: 0.94, jump: 1.3 } },
+  { title: 'ZOOMIES', sub: 'Everybody runs faster', mods: { speed: 1.35 } },
+];
+const EVENT_LENGTH = 3; // possessions
+
+const pairMatches = (a, b) => a !== 'bomb' && b !== 'bomb' && (a === b || a === 'flame' || b === 'flame');
+
+function buzz(ms) {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    /* not allowed here */
+  }
+}
+
 export class Game {
-  constructor({ scene, court, ui, audio, rig }) {
+  constructor({ scene, court, ui, audio, rig, fx, slot }) {
     this.scene = scene;
     this.court = court;
     this.ui = ui;
     this.audio = audio;
     this.rig = rig;
+    this.fx = fx;
+    this.slot = slot;
     this.ball = new Ball();
     scene.add(this.ball.mesh, this.ball.trailGroup);
     this.players = [];
@@ -49,10 +71,20 @@ export class Game {
     this.paused = false;
     this.onOver = null;
     this.layout = new Map();
+    this.scaleNow = 1;
+    this.slowTarget = 1;
+    this.slowT = 0;
+    this.hitstopT = 0;
   }
 
   start({ mode = '1v1', difficulty = 'pro', target = 11, demo = false }) {
     for (const p of this.players) this.scene.remove(p.group);
+    Object.assign(MODS, MOD_DEFAULTS);
+    this.slot.close();
+    this.fx.clear();
+    this.scaleNow = 1;
+    this.slowTarget = 1;
+    this.hitstopT = 0;
     this.mode = mode;
     this.size = MODES[mode].size;
     this.diffKey = difficulty;
@@ -64,13 +96,18 @@ export class Game {
     this.controlled = null;
     this.winner = -1;
     this.tipShown = false;
+    this.checks = 0;
+    this.event = null;
+    this.nextEventAt = 3 + Math.floor(Math.random() * 2);
     const seedBase = Math.floor(Math.random() * 50);
     this.teams = [0, 1].map((t) => ({
       idx: t,
       score: 0,
+      streak: 0,
+      fire: 0,
       colors: PALETTE.teams[t],
       players: [],
-      stats: { fga: 0, fgm: 0, twoA: 0, twoM: 0, dunks: 0, blocks: 0, steals: 0 },
+      stats: { fga: 0, fgm: 0, twoA: 0, twoM: 0, dunks: 0, blocks: 0, steals: 0, jinxes: 0 },
     }));
     this.players = [];
     for (const team of this.teams) {
@@ -90,6 +127,9 @@ export class Game {
     for (const p of this.players) p.mark = this.teams[1 - p.team].players[p.slot];
     this.ui.setTeams(this.teams, demo);
     this.ui.setScores(0, 0, target);
+    this.ui.setFire(0, false);
+    this.ui.setFire(1, false);
+    this.ui.setEvent(null);
     this.setupCheck(demo ? (Math.random() < 0.5 ? 0 : 1) : 0);
   }
 
@@ -100,6 +140,46 @@ export class Game {
   opponents(p) {
     return this.teams[1 - p.team].players;
   }
+
+  // ---- time: hit-stop and slow motion ----------------------------------
+
+  hitstop(sec) {
+    this.hitstopT = Math.max(this.hitstopT, sec);
+  }
+
+  slowmo(scale, sec) {
+    this.slowTarget = scale;
+    this.slowT = sec;
+  }
+
+  // How fast the world runs this frame (real dt in, multiplier out).
+  timeScale(dt) {
+    if (this.paused) return 0;
+    if (this.hitstopT > 0) {
+      this.hitstopT -= dt;
+      return 0.03;
+    }
+    if (this.slowT > 0) {
+      this.slowT -= dt;
+      if (this.slowT <= 0) this.slowTarget = 1;
+    }
+    const target = this.slot.isOpen ? SLOT.slowmo : this.slowTarget;
+    this.scaleNow += (target - this.scaleNow) * damp(this.slot.isOpen ? 14 : 5, dt);
+    if (Math.abs(this.scaleNow - target) < 0.01) this.scaleNow = target;
+    return this.scaleNow;
+  }
+
+  cameraFocus() {
+    const pts = [];
+    const b = this.ball;
+    // A shot in the air always heads for the hoop, which is framed anyway.
+    if (b.state !== 'shot' && b.state !== 'dead' && b.pos.y < 6) pts.push(b.pos);
+    if (this.controlled) pts.push(this.controlled.pos);
+    if (b.holder && b.holder !== this.controlled) pts.push(b.holder.pos);
+    return pts;
+  }
+
+  // ---- possessions ------------------------------------------------------
 
   checkLayout(off) {
     const layout = new Map();
@@ -129,6 +209,7 @@ export class Game {
   }
 
   setupCheck(off) {
+    this.slot.close();
     this.offense = off;
     this.needsClear = false;
     this.shotClock = SHOT_CLOCK;
@@ -152,14 +233,47 @@ export class Game {
     holder.action = { type: 'hold', t: 0, dur: 0.9 };
     this.phase = 'check';
     this.phaseT = 0;
+    this.checkDur = 0.9;
     this.updateControl(true);
+    this.ui.setPossession(off, false);
+
     const name = this.teams[off].colors.name;
     const title = off === this.humanTeam ? 'YOUR BALL' : this.demo ? `${name} BALL` : 'CPU BALL';
+    if (this.updateEvents()) return;
     // The first check of a game doubles as the one-line tutorial.
-    const first = !this.demo && this.teams[0].score + this.teams[1].score === 0 && !this.tipShown;
+    const first = !this.demo && !this.tipShown;
     if (first) this.tipShown = true;
-    this.ui.banner(title, first ? 'Hold shoot, let go in the green' : 'Check', first ? 1800 : 900);
-    this.ui.setPossession(off, false);
+    this.say(title, first ? 'Shoot spins the reels: get three in a row' : 'Check', first ? 2000 : 900);
+  }
+
+  say(title, sub, ms, voice = 440) {
+    this.ui.banner(title, sub, ms);
+    this.audio.babble(title, voice);
+  }
+
+  updateEvents() {
+    this.checks++;
+    if (this.event) {
+      this.event.left--;
+      if (this.event.left <= 0) {
+        Object.assign(MODS, MOD_DEFAULTS);
+        this.ui.setEvent(null);
+        this.event = null;
+        this.nextEventAt = this.checks + 3 + Math.floor(Math.random() * 3);
+      } else this.ui.setEvent(this.event.title, this.event.left);
+      return false;
+    }
+    if (this.checks < this.nextEventAt) return false;
+    const ev = pick(EVENTS);
+    Object.assign(MODS, MOD_DEFAULTS, ev.mods);
+    this.event = { ...ev, left: EVENT_LENGTH };
+    this.ui.setEvent(ev.title, EVENT_LENGTH);
+    this.checkDur = 1.7;
+    for (const p of this.players) if (p.action?.type === 'hold') p.action.dur = 1.7;
+    this.say(ev.title, ev.sub, 1800, 520);
+    this.audio.sting();
+    this.court.crowd.cheer(0.8);
+    return true;
   }
 
   giveBall(p, silent = false) {
@@ -210,11 +324,11 @@ export class Game {
     if (want !== this.controlled || force) {
       if (this.controlled) {
         this.controlled.human = false;
-        this.controlled.ring.visible = false;
+        this.controlled.setHighlight(false);
         this.controlled.brain = {};
       }
       want.human = true;
-      want.ring.visible = true;
+      want.setHighlight(true);
       this.controlled = want;
     }
   }
@@ -223,7 +337,7 @@ export class Game {
     if (this.phase === 'idle' || this.paused) return;
     this.time += dt;
     this.phaseT += dt;
-    if (this.phase === 'check' && this.phaseT > 0.9) {
+    if (this.phase === 'check' && this.phaseT > this.checkDur) {
       this.phase = 'live';
       this.phaseT = 0;
       for (const p of this.players) if (p.action?.type === 'hold') p.action = null;
@@ -232,7 +346,7 @@ export class Game {
     this.updateControl();
 
     for (const p of this.players) {
-      p.speedMult = p.human ? 1 : this.diffFor(p).aiSpeed;
+      p.speedMult = (p.human ? 1 : this.diffFor(p).aiSpeed) * MODS.speed;
       if (p.human && live) this.humanIntent(p, input);
       else if (p.human) {
         p.intent.x = p.intent.z = 0;
@@ -244,8 +358,9 @@ export class Game {
         p.pendingJump -= dt;
         if (p.pendingJump < 0) this.jump(p);
       }
-      if (p.action?.type === 'shot') this.updateShot(p);
-      if (p.action?.type === 'dunk' && !p.action.slammed && p.action.t >= p.action.dur) this.slam(p);
+      const a = p.action;
+      if (a?.type === 'shot' && a.aiSyms && !a.released && a.t >= a.aiRelease) this.resolveShot(p, a.aiSyms, { mini: true });
+      if (a?.type === 'dunk' && !a.slammed && a.t >= a.dur) this.slam(p);
     }
     for (const p of this.players) p.step(dt);
     this.separate();
@@ -254,30 +369,94 @@ export class Game {
   }
 
   humanIntent(p, input) {
-    p.intent.x = input.move.x;
-    p.intent.z = input.move.z;
+    // Screen-relative: up on the stick is "into the screen".
+    const f = this.rig.forward;
+    const r = this.rig.right;
+    const mx = input.move.x;
+    const mz = input.move.z;
+    p.intent.x = r.x * mx - f.x * mz;
+    p.intent.z = r.z * mx - f.z * mz;
     const b = this.ball;
     p.faceTarget = null;
     const handler = b.state === 'held' ? b.holder : null;
     if (handler && handler.team !== p.team) p.faceTarget = Math.atan2(handler.pos.x - p.pos.x, handler.pos.z - p.pos.z);
     else if (p.hasBall) p.faceTarget = Math.atan2(HOOP.x - p.pos.x, HOOP.z - p.pos.z);
 
+    if (this.slot.isOpen) {
+      if (input.a.pressed) this.slot.press();
+      return;
+    }
     if (input.a.pressed) {
       if (p.hasBall) this.startShot(p);
       else this.jump(p);
     }
-    if (input.a.released && p.action?.type === 'shot' && !p.action.released) this.releaseShot(p);
     if (input.b.pressed) {
-      if (p.hasBall) this.juke(p, input.move);
+      if (p.hasBall) this.juke(p, p.intent);
       else this.steal(p);
     }
-    if (input.c.pressed && p.hasBall) this.pass(p, input.move);
+    if (input.c.pressed && p.hasBall) this.pass(p, p.intent);
   }
 
-  // ---- actions --------------------------------------------------------
+  // ---- shooting: the slot machine ---------------------------------------
+
+  stripCounts(p, d, contest) {
+    let c;
+    if (d < 4.5) c = { ball: 6, star: 2, bell: 2, bomb: 2 };
+    else if (d < COURT.arcR) c = { ball: 5, star: 2, bell: 2, bomb: 3 };
+    else if (d < 8.5) c = { ball: 4, star: 2, bell: 2, bomb: 3 };
+    else c = { ball: 3, star: 1, bell: 2, bomb: 5 };
+    // A hand in your face turns balls into bombs.
+    const moved = Math.min(Math.round(contest * 2), c.ball - 2);
+    c.ball -= moved;
+    c.bomb += moved;
+    if (MODS.hoop > 1) {
+      const k = Math.min(2, c.bomb);
+      c.bomb -= k;
+      c.ball += k;
+    }
+    if (this.teams[p.team].fire > 0) {
+      const k = Math.min(2, c.bomb);
+      c.bomb -= k;
+      c.flame = k + 1;
+      c.bell = Math.max(0, c.bell - 1);
+    }
+    return c;
+  }
+
+  aiSkill(p, d, contest) {
+    const fire = this.teams[p.team].fire > 0 ? 0.08 : 0;
+    const hoop = MODS.hoop > 1 ? 0.06 : 0;
+    return clamp(this.diffFor(p).aiReel - 0.035 * Math.max(0, d - 4) - 0.2 * contest + fire + hoop, 0.2, 0.95);
+  }
+
+  // Chance the CPU's reels come up three balls from here (for shot choice).
+  aiMakeChance(p) {
+    const d = distToHoop(p.pos.x, p.pos.z);
+    const contest = this.contest(p);
+    const c = this.stripCounts(p, d, contest);
+    const total = Object.values(c).reduce((a, n) => a + n, 0);
+    const skill = this.aiSkill(p, d, contest);
+    const pb = skill + (1 - skill) * (c.ball / total);
+    return pb ** 3;
+  }
+
+  aiReels(p, d, contest, counts) {
+    const skill = this.aiSkill(p, d, contest);
+    const pool = shuffledStrip(counts);
+    let want = 'ball';
+    if (Math.random() < 0.1 && counts.star) want = 'star';
+    else if (Math.random() < 0.06 && counts.bell) want = 'bell';
+    return [0, 1, 2].map(() => (Math.random() < skill ? want : pick(pool)));
+  }
+
+  jinxer(shooter) {
+    const c = this.controlled;
+    if (!c || this.humanTeam < 0 || c.team === shooter.team) return null;
+    return Math.hypot(c.pos.x - shooter.pos.x, c.pos.z - shooter.pos.z) <= SLOT.jinxRange ? c : null;
+  }
 
   startShot(p) {
-    if (!p.hasBall || p.airborne) return;
+    if (!p.hasBall || p.airborne || this.slot.isOpen) return;
     if (p.action && p.action.type !== 'hold' && p.action.type !== 'juke') return;
     if (this.needsClear && p.team === this.offense) {
       if (p.human) {
@@ -286,37 +465,63 @@ export class Game {
       }
       return;
     }
-    if (distToHoop(p.pos.x, p.pos.z) < PLAYER.dunkRange) {
+    const d = distToHoop(p.pos.x, p.pos.z);
+    if (d < PLAYER.dunkRange) {
       this.startDunk(p);
       return;
     }
-    p.action = { type: 'shot', t: 0, released: false, fill: 0 };
-    if (!p.human) p.action.aiRelease = this.rollRelease(this.diffFor(p));
-    p.vy = PLAYER.shotJumpV;
+    const contest = this.contest(p);
+    p.action = { type: 'shot', t: 0, released: false };
+    p.vy = PLAYER.shotJumpV * MODS.jump;
     p.y = 0.01;
     p.vel.multiplyScalar(0.25);
     p.facing = Math.atan2(HOOP.x - p.pos.x, HOOP.z - p.pos.z);
     this.audio.hop();
-    if (p.human) this.ui.meterStart(this.diff.window);
     this.scheduleContests(p, 2.6);
-  }
+    const counts = this.stripCounts(p, d, contest);
+    const two = isBeyondArc(p.pos.x, p.pos.z);
 
-  rollRelease(diff) {
-    const r = Math.random();
-    const W = METER_PERFECT_WINDOW;
-    if (r < diff.perfect) return METER_PERFECT + rand(-W, W) * 0.8;
-    if (r < diff.perfect + diff.good) return METER_PERFECT + (Math.random() < 0.5 ? -1 : 1) * rand(W * 1.1, METER_GOOD_WINDOW * 0.95);
-    return Math.random() < 0.5
-      ? rand(0.35, METER_PERFECT - METER_GOOD_WINDOW - 0.03)
-      : rand(METER_PERFECT + METER_GOOD_WINDOW + 0.03, METER_AUTO_RELEASE);
-  }
-
-  updateShot(p) {
-    const a = p.action;
-    if (a.released) return;
-    a.fill = a.t / METER_TIME;
-    if (p.human) this.ui.meterFill(a.fill);
-    if ((!p.human && a.fill >= a.aiRelease) || a.fill >= METER_AUTO_RELEASE) this.releaseShot(p);
+    this.slotShooter = p;
+    this.ui.hideBanner();
+    if (p.human) {
+      const strips = [0, 1, 2].map(() => shuffledStrip(counts));
+      const base = (6.5 + d * 0.45 + contest * 3.5) * this.diff.reelSpeed;
+      this.slot.open({
+        mode: 'shoot',
+        title: two ? '2 POINTER' : '1 POINTER',
+        hint: 'Stop the reels one by one',
+        strips,
+        speeds: [base, base * 1.08, base * 1.16],
+        slip: this.diff.slip,
+        onDone: (syms) => this.resolveShot(p, syms),
+      });
+      return;
+    }
+    const syms = this.aiReels(p, d, contest, counts);
+    const j = this.jinxer(p);
+    if (j && pairMatches(syms[0], syms[1])) {
+      // Your defender is close: you get to stop the CPU's last reel. The CPU
+      // loads that reel with a couple of extra copies of the symbol it needs.
+      const need = syms[0] === 'flame' ? syms[1] : syms[0];
+      const loaded = { ...counts, [need]: (counts[need] || 0) + 2 };
+      const strips = [shuffledStrip(counts), shuffledStrip(counts), shuffledStrip(loaded)];
+      const dist = Math.hypot(j.pos.x - p.pos.x, j.pos.z - p.pos.z);
+      this.slot.open({
+        mode: 'jinx',
+        title: 'JINX IT!',
+        hint: 'Stop on anything else',
+        strips,
+        speeds: [14, 14, (7.5 + dist * 2.4) * this.diff.reelSpeed],
+        preset: [syms[0], syms[1], null],
+        aiSlip: this.diffFor(p).aiSlip,
+        onDone: (res) => this.resolveShot(p, res, { jinxer: j }),
+      });
+      j.setExpression('shock', 1.5);
+      this.audio.babble('jinx it', 520);
+      return;
+    }
+    p.action.aiSyms = syms;
+    p.action.aiRelease = 0.42;
   }
 
   contest(p) {
@@ -348,72 +553,95 @@ export class Game {
     }
   }
 
-  releaseShot(p) {
+  resolveShot(p, syms, { mini = false, jinxer = null } = {}) {
     const a = p.action;
+    if (!a || a.type !== 'shot' || a.released || !p.hasBall) return;
     a.released = true;
-    const fill = a.t / METER_TIME;
-    const win = p.human ? this.diff.window : 1;
-    const off = fill - METER_PERFECT;
-    let quality;
-    if (Math.abs(off) <= METER_PERFECT_WINDOW * win) quality = 'perfect';
-    else if (Math.abs(off) <= METER_GOOD_WINDOW * win) quality = 'good';
-    else quality = off < 0 ? 'early' : 'late';
-
+    const outcome = evaluate(syms);
+    const info = OUTCOMES[outcome];
     const d = distToHoop(p.pos.x, p.pos.z);
-    const points = isBeyondArc(p.pos.x, p.pos.z) ? 2 : 1;
-    const contest = this.contest(p);
-    const make = Math.random() < makeChance(d, quality, contest);
-
+    const two = isBeyondArc(p.pos.x, p.pos.z);
+    const points = (two ? 2 : 1) + (info.bonus || 0);
     const f = p.forward();
-    const from = new THREE.Vector3(p.pos.x + f.x * 0.22, p.y + HEIGHTS.release, p.pos.z + f.z * 0.22);
+    const from = new THREE.Vector3(p.pos.x + f.x * 0.08, p.y + HEIGHTS.release, p.pos.z + f.z * 0.08);
     const to = new THREE.Vector3(HOOP.x, HOOP.y, HOOP.z);
-    let ux = HOOP.x - from.x;
-    let uz = HOOP.z - from.z;
-    const ul = Math.hypot(ux, uz) || 1;
-    ux /= ul;
-    uz /= ul;
-    if (make) {
+    let T = (0.52 + 0.1 * d) / Math.sqrt(MODS.gravity);
+    if (info.make) {
       to.x += rand(-0.04, 0.04);
       to.z += rand(-0.04, 0.04);
-    } else if ((quality === 'early' || quality === 'late') && Math.random() < 0.35) {
-      // Air ball: short of the rim, or long off the glass.
-      const k = quality === 'early' ? -rand(0.55, 0.9) : rand(0.5, 0.75);
-      to.x += ux * k;
-      to.z += uz * k;
-    } else {
+      if (outcome === 'moonshot') {
+        T = 2.6 / Math.sqrt(MODS.gravity);
+        this.audio.whistleUp();
+      }
+    } else if (outcome === 'brick') {
+      let ux = HOOP.x - from.x;
+      let uz = HOOP.z - from.z;
+      const ul = Math.hypot(ux, uz) || 1;
+      ux /= ul;
+      uz /= ul;
       const side = pick(['front', 'front', 'back', 'back', 'left', 'right']);
       let rx = ux;
       let rz = uz;
       if (side === 'front') (rx = -ux), (rz = -uz);
       if (side === 'left') (rx = uz), (rz = -ux);
       if (side === 'right') (rx = -uz), (rz = ux);
-      const r = COURT.rimR + BALL_R * 0.2;
-      to.x += rx * r;
-      to.z += rz * r;
+      const rr = rimR() + BALL_R * 0.2;
+      to.x += rx * rr;
+      to.z += rz * rr;
       to.y += 0.06;
     }
-    const T = 0.52 + 0.1 * d;
     const b = this.ball;
+    const team = this.teams[p.team];
     p.hasBall = false;
     p.cool.grab = 0.35;
     b.state = 'shot';
     b.launch(from, to, T);
-    b.rimOn = !make;
-    b.shot = { team: p.team, shooter: p, points, quality, make, hitRim: false, dunk: false, scored: false };
-    b.setTrail(true, quality === 'perfect' ? '#5cff8f' : '#ffffff');
+    b.rimOn = !info.make;
+    b.shot = { team: p.team, shooter: p, points, two, outcome, make: info.make, hitRim: false, dunk: false, scored: false, boomAt: outcome === 'boom' ? T * 0.42 : -1, whistled: false };
+    const trail = outcome === 'moonshot' ? '#fff3a0' : outcome === 'jackpot' ? '#ffd23f' : team.fire > 0 ? '#ff8a3d' : '#ffffff';
+    b.setTrail(true, trail);
+    team.stats.fga++;
+    if (two) team.stats.twoA++;
+    if (team.fire > 0 && --team.fire === 0) this.fireOff(team);
+    if (!info.make) p.setExpression('sad', 1.4);
 
-    const st = this.teams[p.team].stats;
-    st.fga++;
-    if (points === 2) st.twoA++;
-    if (p.human) {
-      this.ui.meterRelease(quality);
-      const label = { perfect: 'PERFECT', good: 'GOOD', early: 'EARLY', late: 'LATE' }[quality];
-      this.ui.popup(label, tmp.set(p.pos.x, p.y + HEIGHTS.head + 0.5, p.pos.z), `q-${quality}`);
-      if (quality === 'perfect') this.audio.perfect();
+    const head = tmp.set(p.pos.x, p.y + HEIGHTS.head, p.pos.z);
+    if (mini) this.ui.reelPopup(syms, head, info.label, info.make ? 'good' : 'bad');
+    if (jinxer) {
+      if (info.make) {
+        jinxer.setExpression('sad', 1.3);
+      } else {
+        this.teams[jinxer.team].stats.jinxes++;
+        jinxer.setExpression('happy', 1.6);
+        this.crowdReact(jinxer.team, 0.8);
+        this.audio.babble('hehehe', 600);
+        this.fx.sparkle(tmp.set(jinxer.pos.x, HEIGHTS.head, jinxer.pos.z), '#c9a7ff');
+      }
     }
     this.audio.release();
     if (!p.airborne) p.action = null;
   }
+
+  explode() {
+    const b = this.ball;
+    const s = b.shot;
+    this.fx.explosion(b.pos);
+    this.audio.boom();
+    this.rig.shake(0.6);
+    this.rig.punch(0.6);
+    this.ui.flash('#fff1c0', 0.7);
+    this.hitstop(0.09);
+    buzz(60);
+    this.ui.popup('KABOOM!', tmp.copy(b.pos).setY(b.pos.y + 0.6), 'q-boom');
+    for (const p of this.players) p.setExpression(p === s.shooter ? 'dizzy' : 'shock', 1.2);
+    b.state = 'loose';
+    b.shot = null;
+    b.setTrail(false);
+    b.vel.set(rand(-2, 2), rand(1, 3), rand(-1, 2.5));
+    this.court.crowd.cheer(0.6);
+  }
+
+  // ---- dunks --------------------------------------------------------------
 
   startDunk(p) {
     let ux = p.pos.x - HOOP.x;
@@ -435,7 +663,9 @@ export class Game {
     p.action = { type: 'dunk', t: 0, dur: 0.34 + dist * 0.1, fx: p.pos.x, fz: p.pos.z, tx, tz, ux, uz, peak, slammed: false };
     p.facing = Math.atan2(-ux, -uz);
     p.faceTarget = p.facing;
+    p.setExpression('shock', 0.8);
     this.audio.hop();
+    this.fx.dust(p.pos, 1.2);
     this.scheduleContests(p, 3.2);
   }
 
@@ -446,7 +676,7 @@ export class Game {
     const st = this.teams[p.team].stats;
     st.fga++;
     const f = p.forward();
-    b.pos.set(p.pos.x + f.x * 0.22, p.y + HEIGHTS.slam, p.pos.z + f.z * 0.22);
+    b.pos.set(p.pos.x + f.x * 0.08, p.y + HEIGHTS.slam, p.pos.z + f.z * 0.08);
     // A defender in the air near the ball swats it.
     for (const q of this.opponents(p)) {
       if (!q.airborne) continue;
@@ -456,6 +686,7 @@ export class Game {
         p.hasBall = false;
         p.action = null;
         p.cool.grab = 0.5;
+        p.setExpression('shock', 1.2);
         b.state = 'loose';
         b.holder = null;
         b.vel.set(a.ux * rand(3, 5) + rand(-1.5, 1.5), rand(0.5, 2.5), a.uz * rand(3, 5));
@@ -471,10 +702,14 @@ export class Game {
       b.state = 'shot';
       b.launch(b.pos.clone(), new THREE.Vector3(HOOP.x, HOOP.y - 0.1, HOOP.z), 0.13);
       b.rimOn = false;
-      b.shot = { team: p.team, shooter: p, points: 1, quality: 'dunk', make: true, hitRim: false, dunk: true, scored: false };
-      p.action = { type: 'hang', t: 0, dur: 0.4 };
+      b.shot = { team: p.team, shooter: p, points: 1, outcome: 'dunk', make: true, hitRim: false, dunk: true, scored: false, boomAt: -1 };
+      p.action = { type: 'hang', t: 0, dur: 0.45 };
       this.court.hoop.bend(1);
-      this.rig.shake(0.35);
+      this.rig.shake(0.45);
+      this.rig.punch(1);
+      this.ui.flash('#ffffff', 0.55);
+      this.hitstop(0.12);
+      buzz(40);
       this.audio.dunk();
     } else {
       b.state = 'loose';
@@ -484,17 +719,21 @@ export class Game {
       this.court.hoop.rattle();
       this.audio.rim(4);
       this.resetClockOnGrab = true;
-      this.ui.popup('RIMMED OUT', tmp.set(HOOP.x, HOOP.y + 0.9, HOOP.z), 'q-late');
+      p.setExpression('sad', 1.2);
+      this.ui.popup('RIMMED OUT', tmp.set(HOOP.x, HOOP.y + 0.9, HOOP.z), 'q-bad');
       p.action = null;
     }
   }
 
+  // ---- defence and moves --------------------------------------------------
+
   jump(p) {
     if (p.airborne || (p.action && p.action.type !== 'reach')) return;
-    p.vy = PLAYER.blockJumpV;
+    p.vy = PLAYER.blockJumpV * MODS.jump;
     p.y = 0.01;
     p.action = { type: 'block', t: 0 };
     p.vel.multiplyScalar(0.6);
+    if (MODS.jump > 1) this.audio.boing();
   }
 
   steal(p) {
@@ -521,11 +760,15 @@ export class Game {
     if (Math.random() < chance) {
       h.hasBall = false;
       h.cool.grab = 0.5;
+      h.setExpression('shock', 1);
       b.holder = null;
       b.state = 'loose';
       b.vel.set((-dx / d) * 2 + rand(-1, 1), 2.4, (-dz / d) * 2 + rand(-1, 1));
       this.teams[p.team].stats.steals++;
+      p.setExpression('happy', 1);
       this.ui.popup('STEAL!', tmp.set(p.pos.x, HEIGHTS.head, p.pos.z), 'q-hype');
+      this.fx.dust(b.pos, 0.8);
+      this.hitstop(0.06);
       this.audio.steal();
       this.crowdReact(p.team, 0.6);
     } else {
@@ -553,6 +796,7 @@ export class Game {
     dz /= dl;
     p.action = { type: 'juke', t: 0, dur: 0.34, dx, dz, spinMove: Math.random() < 0.35, spinDir: sign };
     this.audio.squeak();
+    this.fx.dust(p.pos, 1.1);
     for (const q of this.opponents(p)) {
       if (q.airborne || q.action?.type === 'stumble') continue;
       const qx = q.pos.x - p.pos.x;
@@ -563,7 +807,11 @@ export class Game {
       if (Math.random() > resist) {
         q.action = { type: 'stumble', t: 0, dur: q.human ? 0.5 : 0.85 };
         q.pendingJump = -1;
+        q.setExpression('dizzy', 1.1);
+        p.setExpression('happy', 1);
         this.ui.popup('ANKLES!', tmp.set(q.pos.x, HEIGHTS.head, q.pos.z), 'q-hype');
+        this.fx.dust(q.pos, 1.4);
+        this.hitstop(0.07);
         this.audio.ooh();
         this.crowdReact(p.team, 0.5);
       } else if (!q.human) {
@@ -635,16 +883,33 @@ export class Game {
     b.rimOn = true;
     b.setTrail(false);
     this.teams[q.team].stats.blocks++;
+    q.setExpression('happy', 1.2);
     this.ui.popup(label, tmp.set(b.pos.x, b.pos.y + 0.6, b.pos.z), 'q-hype');
     this.audio.block();
-    this.rig.shake(0.18);
-    this.crowdReact(q.team, 0.7);
+    this.rig.shake(0.3);
+    this.rig.punch(0.6);
+    this.hitstop(0.1);
+    buzz(30);
+    this.crowdReact(q.team, 0.8);
   }
 
   crowdReact(team, level) {
     this.court.crowd.cheer(team === 1 && !this.demo ? level * 0.4 : level);
     if (team === 0 || this.demo) this.audio.cheer(level);
     else this.audio.groan(level);
+  }
+
+  setFire(team) {
+    team.fire = 3;
+    team.streak = 0;
+    this.ui.setFire(team.idx, true);
+    this.say(team.idx === this.humanTeam ? "YOU'RE ON FIRE" : `${team.colors.name} ON FIRE`, 'Flames are wild on the reels', 1500, 560);
+    this.audio.fireOn();
+  }
+
+  fireOff(team) {
+    team.fire = 0;
+    this.ui.setFire(team.idx, false);
   }
 
   // ---- simulation -------------------------------------------------------
@@ -699,23 +964,24 @@ export class Game {
     }
 
     if (b.state === 'shot') {
-      if (b.flightT < 0.32 && b.shot && !b.shot.dunk) {
-        for (const q of this.opponents(b.shot.shooter)) {
-          if (!q.airborne) continue;
-          const qf = q.forward();
-          const hand = tmp.set(q.pos.x + qf.x * 0.15, q.y + HEIGHTS.handsUp, q.pos.z + qf.z * 0.15);
-          if (hand.distanceTo(b.pos) < 0.42) {
-            b.state = 'loose';
-            let ox = b.pos.x - HOOP.x;
-            let oz = b.pos.z - HOOP.z;
-            const ol = Math.hypot(ox, oz) || 1;
-            b.vel.set((ox / ol) * rand(2.5, 4.5) + rand(-2, 2), rand(-1, 2.5), (oz / ol) * rand(2.5, 4.5));
-            this.onBlock(q);
-            break;
-          }
+      const s = b.shot;
+      if (s && s.boomAt > 0 && b.flightT >= s.boomAt) {
+        this.explode();
+        return;
+      }
+      if (s && s.outcome === 'moonshot' && !s.whistled && b.vel.y < 0) {
+        s.whistled = true;
+        this.audio.whistleDown();
+      }
+      // Drama: a game-winning make slows down as it reaches the rim.
+      if (s && s.make && !s.dunk && !s.drama && b.vel.y < 0 && this.teams[s.team].score + s.points >= this.target) {
+        if (b.pos.distanceTo(tmp.set(HOOP.x, HOOP.y, HOOP.z)) < 2.2) {
+          s.drama = true;
+          this.slowmo(0.25, 0.7);
+          this.rig.punch(0.8);
         }
       }
-      if (b.state === 'shot' && b.shot && (b.shot.hitRim || (b.vel.y < 0 && b.pos.y < HOOP.y - 0.25))) {
+      if (b.state === 'shot' && s && (s.hitRim || (b.vel.y < 0 && b.pos.y < HOOP.y - 0.25))) {
         b.state = this.phase === 'live' ? 'loose' : 'dead';
         b.setTrail(false);
       }
@@ -737,7 +1003,9 @@ export class Game {
           if (Math.random() < chance) {
             this.giveBall(q);
             this.teams[q.team].stats.steals++;
+            q.setExpression('happy', 1);
             this.ui.popup('PICKED OFF!', tmp.set(q.pos.x, HEIGHTS.head, q.pos.z), 'q-hype');
+            this.hitstop(0.06);
             this.audio.steal();
             this.crowdReact(q.team, 0.6);
             break;
@@ -778,24 +1046,42 @@ export class Game {
     if (!s || s.scored || this.phase !== 'live') return;
     s.scored = true;
     const team = this.teams[s.team];
+    const other = this.teams[1 - s.team];
     team.score += s.points;
     team.stats.fgm++;
-    if (s.points === 2) team.stats.twoM++;
+    if (s.two) team.stats.twoM++;
     if (s.dunk) team.stats.dunks++;
     b.state = 'dead';
     b.setTrail(false);
     this.court.hoop.swish(s.dunk ? 1.4 : 1);
-    let label;
-    if (s.dunk) label = 'SLAM!';
-    else if (s.points === 2) label = !s.hitRim ? 'SPLASH!' : 'BUCKET!';
-    else label = !s.hitRim ? 'SWISH' : 'GOOD';
+
+    let label = s.dunk ? 'SLAM!' : OUTCOMES[s.outcome]?.label || 'BUCKET!';
+    if (s.outcome === 'bucket' && !s.hitRim) label = s.points >= 2 ? 'SPLASH!' : 'SWISH!';
     // Below and in front of the rim so they never cover the score bug.
-    this.ui.popup(label, tmp.set(HOOP.x, 2.4, HOOP.z + 1.2), 'q-hype');
-    this.ui.popup(`+${s.points}`, tmp.set(HOOP.x, 1.2, HOOP.z + 1.9), `q-points t${s.team}`);
-    if (!s.dunk) this.audio.swish();
-    this.crowdReact(s.team, s.points === 2 || s.dunk ? 1.1 : 0.7);
+    this.ui.popup(label, tmp.set(HOOP.x, 2.2, HOOP.z + 1.2), 'q-hype');
+    this.ui.popup(`+${s.points}`, tmp.set(HOOP.x, 1.1, HOOP.z + 1.9), `q-points t${s.team}`);
+    const colors = [team.colors.jersey, team.colors.trim, '#ffffff', '#8fcff0', '#9be0a8'];
+    const rim = new THREE.Vector3(HOOP.x, HOOP.y - 0.3, HOOP.z);
+    this.fx.confetti(rim, colors, s.points >= 2 || s.dunk ? 1.3 : 0.8);
+    if (s.outcome === 'moonshot') this.fx.sparkle(rim, '#fff3a0');
+    if (!s.dunk) {
+      this.audio.swish();
+      this.hitstop(0.05);
+      this.rig.punch(0.45);
+    }
+    buzz(25);
+    this.crowdReact(s.team, s.points >= 2 || s.dunk ? 1.1 : 0.7);
     this.ui.setScores(this.teams[0].score, this.teams[1].score, this.target);
     s.shooter.brain.celebrate = 1.1;
+    s.shooter.setExpression('happy', 1.8);
+    for (const p of other.players) p.setExpression('sad', 1.2);
+
+    if (other.fire > 0) this.fireOff(other);
+    other.streak = 0;
+    team.streak++;
+    if (s.outcome === 'jackpot') this.fx.bells(rim);
+    if ((s.outcome === 'jackpot' || team.streak >= 3) && team.fire === 0 && team.score < this.target) this.setFire(team);
+
     this.phase = 'dead';
     this.phaseT = 0;
     this.deadDur = team.score >= this.target ? 2.4 : 1.6;
@@ -808,6 +1094,7 @@ export class Game {
     const b = this.ball;
     if (b.state === 'held') {
       b.holder.hasBall = false;
+      b.holder.setExpression('sad', 1.2);
       b.state = 'dead';
       b.vel.set(rand(-1, 1), 2, rand(-1, 1));
       b.holder = null;
@@ -850,14 +1137,30 @@ export class Game {
       if (this.winner >= 0) {
         this.phase = 'over';
         this.audio.buzzer();
+        Object.assign(MODS, MOD_DEFAULTS);
+        this.fx.confetti(tmp.set(0, 4, 5), undefined, 2);
         if (this.onOver) this.onOver(this.winner, this.teams);
       } else this.setupCheck(this.nextCheck);
     }
   }
 
+  // Per rendered frame: animation and particles (dt already time-scaled).
   render(dt) {
-    for (const p of this.players) p.animate(dt, this.time);
-    this.ball.render(dt);
-    this.ball.mesh.visible = this.phase !== 'idle';
+    for (const p of this.players) {
+      p.animate(dt, this.time);
+      if (p.landed > 2.5) this.fx.dust(p.pos, Math.min(1.5, p.landed / 5));
+      p.landed = 0;
+      const sp = Math.hypot(p.vel.x, p.vel.z);
+      if (!p.airborne && sp > 4.6 && Math.random() < dt * 5) {
+        this.fx.emit({ pos: { x: p.pos.x, y: 0.08, z: p.pos.z }, count: 2, speed: 0.6, up: 0.8, gravity: 2, drag: 4, life: 0.4, size: 0.1, colors: ['#f3e2c7', '#ffffff'] });
+      }
+    }
+    const b = this.ball;
+    const fireTeam = b.holder ? b.holder.team : b.shot ? b.shot.team : -1;
+    if (fireTeam >= 0 && this.teams[fireTeam]?.fire > 0 && dt > 0) this.fx.fire(b.pos);
+    if (b.state === 'shot' && b.shot?.outcome === 'moonshot' && dt > 0) this.fx.stars(b.pos);
+    b.render(dt);
+    b.mesh.visible = this.phase !== 'idle';
+    this.fx.update(dt);
   }
 }

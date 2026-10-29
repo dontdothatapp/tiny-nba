@@ -1,4 +1,4 @@
-import { COURT, PLAYER, SPOTS, distToHoop, isBeyondArc, makeChance, clamp, rand } from './config.js';
+import { COURT, PLAYER, SPOTS, distToHoop, isBeyondArc, clamp, rand } from './config.js';
 
 const HOOP = COURT.hoop;
 
@@ -124,7 +124,7 @@ function withBall(game, p, dt) {
     }
     // Take the shot when it is worth enough; the bar drops as the clock runs.
     const bar = diff.shotBar * clamp(game.shotClock / 7, 0.45, 1);
-    if (d > 2.5 && expectedPoints(game, p, diff) > bar && Math.random() < 0.65) {
+    if (d > 2.5 && expectedPoints(game, p) > bar && Math.random() < 0.65) {
       game.startShot(p);
       return;
     }
@@ -152,17 +152,13 @@ function withBall(game, p, dt) {
   seek(p, br.drive.x, br.drive.z, 0.4);
 }
 
-// Expected points of shooting from here right now, given how this AI
-// usually times its release.
-function expectedPoints(game, p, diff) {
+// Expected points of shooting from here right now, using the same reel odds
+// the game rolls for CPU shots.
+function expectedPoints(game, p) {
   const d = distToHoop(p.pos.x, p.pos.z);
-  const c = game.contest(p);
-  if (d < PLAYER.dunkRange) return 0.94 - 0.45 * c;
+  if (d < PLAYER.dunkRange) return 0.94 - 0.45 * game.contest(p);
   const pts = isBeyondArc(p.pos.x, p.pos.z) ? 2 : 1;
-  const bad = Math.max(0, 1 - diff.perfect - diff.good);
-  const pr =
-    diff.perfect * makeChance(d, 'perfect', c) + diff.good * makeChance(d, 'good', c) + bad * makeChance(d, 'early', c);
-  return pr * pts;
+  return game.aiMakeChance(p) * pts;
 }
 
 function driveTarget(p, def) {

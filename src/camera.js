@@ -1,41 +1,49 @@
 import * as THREE from 'three';
 import { COURT, clamp, damp } from './config.js';
 
-// Two framings: landscape shows the whole half court; portrait follows the
-// ball sideways and keeps the court in the top of the screen so thumbs and
-// touch controls sit below it.
+// A diorama camera. In landscape it sits off the left sideline, so the hoop
+// is on the left and shots arc across the screen; in portrait it swings
+// round behind the play so the court runs up the tall screen. Either way it
+// keeps the hoop, the ball and your player in frame and zooms with the play.
 const LANDSCAPE = {
-  pitch: 0.7,
-  fov: 34,
-  follow: 0.45,
-  halfWindow: 6.9,
-  near: 10.9,
-  rect: { x0: -0.97, x1: 0.97, y0: -0.97, y1: 0.74 },
+  yaw: 1.12,
+  pitch: 0.55,
+  fov: 30,
+  minHalf: 2.6,
+  rect: { x0: -0.92, x1: 0.92, y0: -0.86, y1: 0.72 },
 };
 const PORTRAIT = {
-  pitch: 0.98,
-  fov: 48,
-  follow: 0.8,
-  halfWindow: 4.9,
-  near: 11.6,
-  rect: { x0: -1.0, x1: 1.0, y0: -0.34, y1: 0.8 },
+  yaw: 0.42,
+  pitch: 0.82,
+  fov: 38,
+  minHalf: 2.4,
+  rect: { x0: -0.95, x1: 0.95, y0: -0.26, y1: 0.78 },
 };
 
 const v = new THREE.Vector3();
+const HOOP_PTS = [
+  new THREE.Vector3(-COURT.board.halfW, COURT.board.top + 0.2, COURT.board.z),
+  new THREE.Vector3(COURT.board.halfW, COURT.board.top + 0.2, COURT.board.z),
+  new THREE.Vector3(0, 0, COURT.hoop.z),
+];
 
 export class CameraRig {
   constructor(camera) {
     this.camera = camera;
     this.probe = camera.clone();
-    this.pos = new THREE.Vector3(0, 14, 22);
-    this.look = new THREE.Vector3(0, 0.6, 5.5);
+    this.pos = new THREE.Vector3(-14, 12, 14);
+    this.look = new THREE.Vector3(0, 1, 5);
+    this.dist = 22;
     this.shakeAmt = 0;
+    this.punchAmt = 0;
     this.snap = true;
     this.menu = false;
-    this.pts = Array.from({ length: 7 }, () => new THREE.Vector3());
+    this.pts = [];
     this.dir = new THREE.Vector3();
     this.target = new THREE.Vector3();
-    this.want = new THREE.Vector3();
+    // Ground-plane basis for screen-relative controls.
+    this.forward = { x: 0, z: -1 };
+    this.right = { x: 1, z: 0 };
   }
 
   get portrait() {
@@ -46,13 +54,18 @@ export class CameraRig {
     this.shakeAmt = Math.max(this.shakeAmt, a);
   }
 
+  // Quick zoom-in for big moments.
+  punch(a) {
+    this.punchAmt = Math.max(this.punchAmt, a);
+  }
+
   resize(w, h) {
     const cam = this.camera;
     cam.aspect = w / h;
     const cfg = this.portrait ? PORTRAIT : LANDSCAPE;
     cam.fov = cfg.fov;
-    // Shift the image so the framing rectangle's centre is the screen centre
-    // of the court, not the middle of the screen.
+    // Shift the image so the framing rectangle's centre is where the court
+    // sits on screen, not the middle of the screen.
     const s = (cfg.rect.y0 + cfg.rect.y1) / 2;
     cam.setViewOffset(1000 * cam.aspect, 1000, 0, s * 500, 1000 * cam.aspect, 1000);
     cam.updateProjectionMatrix();
@@ -62,8 +75,8 @@ export class CameraRig {
 
   fitDistance(target, dir, rect) {
     const cam = this.probe;
-    let lo = 4;
-    let hi = 90;
+    let lo = 3;
+    let hi = 120;
     for (let i = 0; i < 18; i++) {
       const mid = (lo + hi) / 2;
       cam.position.copy(target).addScaledVector(dir, mid);
@@ -83,30 +96,47 @@ export class CameraRig {
     return hi;
   }
 
+  // focus: points that should stay on screen (ball, your player...).
   update(dt, focus, t) {
     const cfg = this.portrait ? PORTRAIT : LANDSCAPE;
-    const yaw = this.menu ? Math.sin(t * 0.12) * 0.16 : 0;
+    const yaw = cfg.yaw + (this.menu ? Math.sin(t * 0.12) * 0.25 : 0);
     const cp = Math.cos(cfg.pitch);
-    this.dir.set(Math.sin(yaw) * cp, Math.sin(cfg.pitch), Math.cos(yaw) * cp);
-    const cx = clamp(focus.x * cfg.follow, -(7.9 - cfg.halfWindow), 7.9 - cfg.halfWindow);
-    const cz = 5.3 + (focus.z - 5.5) * 0.12;
-    this.target.set(cx, 0.6, cz);
-    const hw = cfg.halfWindow;
-    const P = this.pts;
-    P[0].set(cx - hw, 0, -0.5);
-    P[1].set(cx + hw, 0, -0.5);
-    P[2].set(cx - hw, 0, cfg.near);
-    P[3].set(cx + hw, 0, cfg.near);
-    P[4].set(-COURT.board.halfW, COURT.board.top + 0.1, COURT.board.z);
-    P[5].set(COURT.board.halfW, COURT.board.top + 0.1, COURT.board.z);
-    P[6].set(cx, 0, cfg.near + 0.2);
-    const d = this.fitDistance(this.target, this.dir, cfg.rect);
-    this.want.copy(this.target).addScaledVector(this.dir, d);
-    const k = this.snap ? 1 : damp(3.5, dt);
-    this.snap = false;
-    this.pos.lerp(this.want, k);
-    this.look.lerp(this.target, k);
+    this.dir.set(-Math.sin(yaw) * cp, Math.sin(cfg.pitch), Math.cos(yaw) * cp);
+    this.forward = { x: Math.sin(yaw), z: -Math.cos(yaw) };
+    this.right = { x: Math.cos(yaw), z: Math.sin(yaw) };
 
+    // Frame the hoop, the focus points with a little room around each, and a
+    // minimum-size box so the camera never zooms in absurdly close.
+    let cx = 0;
+    let cz = 0;
+    for (const p of focus) {
+      cx += p.x;
+      cz += p.z;
+    }
+    const n = Math.max(1, focus.length);
+    cx = focus.length ? cx / n : 0;
+    cz = focus.length ? cz / n : 5;
+    // Lean the look point towards the hoop so both stay comfortable.
+    cx = clamp(cx * 0.75, -6, 6);
+    cz = clamp(cz * 0.7 + COURT.hoop.z * 0.3, 1, 10);
+    this.target.set(cx, 1.1, cz);
+    this.pts.length = 0;
+    const h = cfg.minHalf;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.pts.push(new THREE.Vector3(cx + sx * h, 0, cz + sz * h));
+    for (const p of HOOP_PTS) this.pts.push(p);
+    for (const p of focus) {
+      for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) this.pts.push(new THREE.Vector3(p.x + dx, p.y, p.z + dz));
+      this.pts.push(new THREE.Vector3(p.x, p.y + 2.8, p.z));
+    }
+
+    const want = this.fitDistance(this.target, this.dir, cfg.rect) * (1 - this.punchAmt * 0.18);
+    const k = this.snap ? 1 : damp(this.menu ? 1.2 : 3, dt);
+    this.snap = false;
+    this.dist += (want - this.dist) * k;
+    this.look.lerp(this.target, k);
+    this.pos.copy(this.look).addScaledVector(this.dir, this.dist);
+
+    this.punchAmt = Math.max(0, this.punchAmt - dt * 1.6);
     this.shakeAmt *= Math.exp(-7 * dt);
     const s = this.shakeAmt;
     this.camera.position.set(

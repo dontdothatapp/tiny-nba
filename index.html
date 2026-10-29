@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Tiny Hoops</title>
-<meta name="description" content="A tiny half-court streetball game for phone and desktop. 1 on 1 or 3 on 3.">
-<meta name="theme-color" content="#263a6e">
+<meta name="description" content="A tiny, weird half-court basketball game for phone and desktop. Shots are slot machines.">
+<meta name="theme-color" content="#8fd3ff">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&family=Pixelify+Sans:wght@500;700&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }
@@ -17,10 +17,9 @@
 <body>
 <!-- app:start -->
 <div id="app">
-  <canvas id="scene" aria-label="Basketball court"></canvas>
-  <div id="world" aria-hidden="true">
-    <div id="meter"><div class="m-good"></div><div class="m-perfect"></div><div class="m-fill"></div></div>
-  </div>
+  <canvas id="scene" aria-label="Basketball court on a floating island"></canvas>
+  <div id="world" aria-hidden="true"></div>
+  <div id="flash" aria-hidden="true"></div>
 
   <header id="hud" hidden>
     <span aria-hidden="true"></span>
@@ -30,9 +29,9 @@
         <div class="mid" title="Shot clock"><span class="clock" id="clock">12</span></div>
         <div class="side s1"><i class="poss" id="poss1"></i><b class="sc" id="score1">0</b><span class="nm" id="name1">CPU</span><i class="chip"></i></div>
       </div>
-      <div class="sub"><span id="target">FIRST TO 11</span><span id="clear-tag" hidden>Take it back</span></div>
+      <div class="sub"><span id="target">FIRST TO 11</span><span id="clear-tag" hidden>Take it back</span><span id="event-tag" hidden></span></div>
     </div>
-    <button id="btn-pause" class="round" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg></button>
+    <button id="btn-pause" class="round" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg></button>
   </header>
 
   <div id="banner" aria-live="polite"><div class="b-title"></div><div class="b-sub"></div></div>
@@ -50,7 +49,7 @@
   <section id="menu" class="screen">
     <div class="menu-wrap">
       <h1 class="logo" aria-label="Tiny Hoops"><span class="l1">TINY</span><span class="l2">HOOPS</span></h1>
-      <p class="tag">Half-court streetball, pocket sized</p>
+      <p class="tag">Basketball, but every shot is a slot machine</p>
       <div class="card">
         <div class="opt">
           <span class="lbl" id="lbl-mode">Mode</span>
@@ -75,16 +74,19 @@
           <summary>How to play</summary>
           <dl>
             <dt>Move</dt><dd><span class="k">WASD or arrow keys</span><span class="t">Left thumb, anywhere</span></dd>
-            <dt>Shoot</dt><dd><span class="k">Hold <kbd>Space</kbd>, let go in the green</span><span class="t">Hold SHOOT, let go in the green</span></dd>
-            <dt>Dunk</dt><dd><span class="k">Near the rim, tap <kbd>Space</kbd></span><span class="t">Near the rim, tap DUNK</span></dd>
-            <dt>Juke</dt><dd><span class="k"><kbd>Shift</kbd> to shake your defender</span><span class="t">JUKE to shake your defender</span></dd>
-            <dt>Pass</dt><dd><span class="k"><kbd>E</kbd>, aim with your movement (3 on 3)</span><span class="t">PASS, aim with the stick (3 on 3)</span></dd>
-            <dt>Defend</dt><dd><span class="k"><kbd>Space</kbd> block · <kbd>Shift</kbd> steal</span><span class="t">BLOCK and STEAL</span></dd>
+            <dt>Shoot</dt><dd><span class="k"><kbd>Space</kbd> spins three reels; press again to stop each one</span><span class="t">SHOOT spins three reels; tap to stop each one</span></dd>
+            <dt>Reels</dt><dd><span class="sym" data-sym="ball"></span>×3 bucket · <span class="sym" data-sym="star"></span>×3 moonshot, +1 point · <span class="sym" data-sym="bell"></span>×3 jackpot, you catch fire · two <span class="sym" data-sym="bomb"></span> and the ball explodes</dd>
+            <dt>Jinx</dt><dd>When the CPU shoots and you're right on them, you stop their last reel. Land anything that doesn't match.</dd>
+            <dt>Dunk</dt><dd><span class="k">Near the rim, tap <kbd>Space</kbd>. No reels, but it can be blocked</span><span class="t">Near the rim, tap DUNK. No reels, but it can be blocked</span></dd>
+            <dt>Moves</dt><dd><span class="k"><kbd>Shift</kbd> juke or steal · <kbd>E</kbd> pass (3 on 3)</span><span class="t">JUKE or STEAL · PASS (3 on 3)</span></dd>
           </dl>
-          <p class="rules">Inside the arc is 1 point, beyond it 2. The shot clock is 12 seconds. After a steal or a defensive rebound, take the ball back past the arc before you shoot.</p>
+          <p class="rules">Inside the arc is 1 point, beyond it 2. 12-second shot clock. After a steal or a defensive rebound, take the ball back past the arc. Three buckets in a row and you're on fire: flames are wild on your reels. Every few possessions a court event kicks in.</p>
         </details>
       </div>
-      <button class="sound-toggle chipbtn" aria-pressed="true"><span>Sound on</span></button>
+      <div class="toggles">
+        <button class="sound-toggle chipbtn" aria-pressed="true"><span>Sound on</span></button>
+        <button class="music-toggle chipbtn" aria-pressed="true"><span>Music on</span></button>
+      </div>
     </div>
   </section>
 
@@ -93,7 +95,10 @@
       <h2>Paused</h2>
       <button id="btn-resume" class="primary">Resume</button>
       <button id="btn-restart" class="ghost">Restart</button>
-      <button class="sound-toggle ghost" aria-pressed="true"><span>Sound on</span></button>
+      <div class="toggles">
+        <button class="sound-toggle ghost" aria-pressed="true"><span>Sound on</span></button>
+        <button class="music-toggle ghost" aria-pressed="true"><span>Music on</span></button>
+      </div>
       <button id="btn-quit" class="ghost">Quit to menu</button>
     </div>
   </section>

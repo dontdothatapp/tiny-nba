@@ -1,8 +1,8 @@
 # Tiny Hoops
 
-A small half-court streetball game for the browser, on phone or desktop. Play 1 on 1 or 3 on 3 against the CPU, first to 7, 11 or 21.
+A tiny, slightly weird half-court basketball game for the browser, on phone or desktop. Blocky animal villagers play 1 on 1 or 3 on 3 on a floating island, and every jump shot is a slot machine.
 
-It's built with [three.js](https://threejs.org) and plain ES modules. There's no build step and no asset files: the court, players, crowd and every sound are generated in code.
+It's built with [three.js](https://threejs.org) and plain ES modules. There's no build step and no asset files: the island, the animals, every pixel texture and every sound (music included) are generated in code.
 
 ## Run it
 
@@ -17,37 +17,55 @@ Then open http://localhost:8000. To play on your phone, open the same address us
 
 Any static host works as-is, GitHub Pages included ("Deploy from a branch", root folder).
 
-## How to play
+## How it plays
+
+**Shooting is a slot machine.** Press shoot and your player jumps, time slows right down, and three reels spin over their head. Press shoot again to stop each reel:
+
+| Reels | Result |
+|---|---|
+| 3 × ball | Bucket |
+| 3 × star | Moonshot: the ball goes up into the sky and comes down through the net for an extra point |
+| 3 × bell | Jackpot: it counts, and your team catches fire |
+| 2 × bomb | Kaboom: the ball explodes in mid-air and drops loose |
+| anything else | Brick |
+
+Longer shots spin faster and carry fewer balls. A defender in your face turns balls into bombs. On Rookie your reel can slide up to two cells to land a match, on Pro one; on Legend it slides one cell, but the reels spin faster.
+
+**Jinx.** When the CPU shoots and you're right on top of the shooter, you get to stop their last reel. If their first two reels match, land on anything else and the shot misses.
+
+**On fire.** Three buckets in a row (or a jackpot) and you're on fire: flames show up on your reels as wild symbols for your next three shots, or until the other team scores.
+
+**Court events.** Every few possessions something odd happens for three possessions: moon gravity, big heads, a mega hoop, a bouncy court, or everybody gets the zoomies.
+
+**Dunks** skip the reels entirely: get close and tap shoot. They can be blocked, though.
+
+**Rules (FIBA 3x3, simplified):** inside the arc is 1 point, beyond it 2. The shot clock is 12 seconds. After a made basket the other team checks the ball at the top. After a steal or a defensive rebound, take the ball back past the arc before you shoot.
+
+## Controls
 
 | | Keyboard | Touch | Gamepad |
 |---|---|---|---|
 | Move | WASD / arrow keys | Left thumb, anywhere on the left half | Left stick / d-pad |
-| Shoot | Hold `Space`, let go in the green | Hold **SHOOT**, let go in the green | A |
-| Dunk | Near the rim, tap `Space` | Near the rim, tap **DUNK** | A |
-| Juke | `Shift` | **JUKE** | X |
+| Shoot, stop a reel, jinx | `Space` | **SHOOT** / **STOP** / **JINX** | A |
+| Dunk | Near the rim, `Space` | **DUNK** | A |
+| Juke / Steal | `Shift` | **JUKE** / **STEAL** | X |
 | Pass (3 on 3) | `E` (aims with your movement) | **PASS** | B |
-| Block / Steal | `Space` / `Shift` | **BLOCK** / **STEAL** | A / X |
-| Pause | `Esc` or `P` | ⏸ button | Start |
+| Block / Jump | `Space` | **BLOCK** | A |
+| Pause | `Esc` or `P` | Pause button | Start |
 
-Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass.
-
-**Rules (FIBA 3x3, simplified):** inside the arc is 1 point, beyond it 2. The shot clock is 12 seconds. After a made basket the other team checks the ball at the top. After a steal or a defensive rebound you have to take the ball back past the arc before you can shoot (the arc glows and the shoot button dims until you do).
-
-**Tips:**
-- A perfect release (the green band) goes in almost every time when you're open. A hand in your face cuts that a lot.
-- Jukes can freeze your defender ("ANKLES!"). Use one, then drive or pull up.
-- On defense, time your jump with the shooter's release to block. Steals are a gamble: a miss leaves you stuck reaching for a moment.
+Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass. Movement is relative to the screen, so up is always "into" the picture.
 
 ## Code tour
 
 | File | What's in it |
 |---|---|
-| `src/config.js` | Court dimensions, player constants, difficulty levels, the shot-make model. Start here to tune the feel. |
-| `src/game.js` | Rules and flow: check ball, possession, clearing, shot clock, shooting, dunks, blocks, steals, jukes, passes, scoring. |
-| `src/ai.js` | CPU brains: shot selection by expected points, drives, help defense, rebounding, off-ball spacing. |
-| `src/player.js` | Low-poly player model and procedural animation. |
-| `src/ball.js` | Ball physics: rim, backboard, net, floor. |
-| `src/court.js` | The diorama: court texture, hoop, stands, crowd, lighting. |
-| `src/camera.js` | Camera framing for landscape and portrait screens. |
+| `src/config.js` | Court dimensions, body heights, difficulty levels, slot tuning, and `MODS` (the numbers court events change). Start here to tune the feel. |
+| `src/game.js` | Rules and flow: possessions, slot shots and jinxes, dunks, blocks, steals, jukes, passes, scoring, fire streaks, court events, hit-stop and slow motion. |
+| `src/slots.js` | The slot machine: reels, skill-stop with slip, pixel icons, outcome rules. |
+| `src/ai.js` | CPU brains: shot choice by expected points (using the same reel odds), drives, help defence, rebounding, spacing. |
+| `src/player.js`, `src/animals.js` | Blocky animal players, faces and expressions, procedural animation with squash and stretch. |
+| `src/court.js`, `src/voxel.js` | The floating island, pixel-plank court, hoop, bleachers and crowd, trees and clouds; the pixel-texture helpers they use. |
+| `src/ball.js`, `src/fx.js` | Cube-ball physics (rim, board, net, floor) and the voxel particle effects. |
+| `src/camera.js` | Diorama camera that frames the hoop, the ball and your player, with zoom punches and shake. |
 | `src/input.js` | Keyboard, touch joystick/buttons and gamepad. |
-| `src/ui.js`, `src/audio.js` | HUD, popups, shot meter; synthesized WebAudio sound. |
+| `src/ui.js`, `src/audio.js` | HUD and popups; synthesized sound effects, animal babble and the music loop. |

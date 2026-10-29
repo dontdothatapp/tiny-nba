@@ -1,55 +1,27 @@
 import * as THREE from 'three';
-import { COURT, BALL_R, BALL_WALLS, G, rand } from './config.js';
+import { COURT, BALL_R, BALL_WALLS, MODS, G, rand, rimR } from './config.js';
+import { pixelTexture, speckle, UNIT_BOX } from './voxel.js';
 
+// A cube basketball: orange pixels with dark seams on every face.
 function ballTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  const grd = ctx.createLinearGradient(0, 0, 0, 128);
-  grd.addColorStop(0, '#f0782c');
-  grd.addColorStop(1, '#d9601c');
-  ctx.fillStyle = grd;
-  ctx.fillRect(0, 0, 256, 128);
-  for (let i = 0; i < 1400; i++) {
-    ctx.fillStyle = `rgba(80,30,0,${Math.random() * 0.18})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 128, 1.5, 1.5);
-  }
-  ctx.strokeStyle = '#2a1408';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(0, 64);
-  ctx.lineTo(256, 64);
-  for (const x of [0, 128, 256]) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 128);
-  }
-  ctx.stroke();
-  // The two curved seams.
-  for (const off of [64, 192]) {
-    ctx.beginPath();
-    for (let y = 0; y <= 128; y += 4) {
-      const x = off + Math.sin((y / 128) * Math.PI) * 34 * (off === 64 ? 1 : -1);
-      if (y === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return pixelTexture(8, 8, (g) => {
+    speckle(g, ['#f28a2e', '#ee8226', '#f5953a'], 31);
+    g.rect(0, 3, 8, 1, '#5a2a12');
+    g.rect(3, 0, 1, 8, '#5a2a12');
+    g.px(0, 0, '#d8701e');
+    g.px(7, 7, '#d8701e');
+  });
 }
 
 const tmpAxis = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
+const SIZE = BALL_R * 2.1;
 
 export class Ball {
   constructor() {
-    this.mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(BALL_R, 20, 14),
-      new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.6 }),
-    );
+    this.mesh = new THREE.Mesh(UNIT_BOX, new THREE.MeshLambertMaterial({ map: ballTexture() }));
+    this.mesh.scale.setScalar(SIZE);
     this.mesh.castShadow = true;
     this.pos = new THREE.Vector3(0, 1, 5);
     this.prev = new THREE.Vector3();
@@ -63,15 +35,15 @@ export class Ball {
     this.boardCool = 0;
     this.stuckT = 0;
     this.flightT = 0;
+    this.squash = 0;
     this.buildTrail();
   }
 
   buildTrail() {
     this.trail = [];
     this.trailGroup = new THREE.Group();
-    const g = new THREE.SphereGeometry(BALL_R * 0.8, 8, 6);
-    for (let i = 0; i < 14; i++) {
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(UNIT_BOX, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
       this.trailGroup.add(m);
       this.trail.push({ mesh: m, life: 0 });
     }
@@ -83,8 +55,9 @@ export class Ball {
 
   // Ballistic launch that reaches `to` after T seconds.
   launch(from, to, T) {
+    const g = G * MODS.gravity;
     this.pos.copy(from);
-    this.vel.set((to.x - from.x) / T, (to.y - from.y + 0.5 * G * T * T) / T, (to.z - from.z) / T);
+    this.vel.set((to.x - from.x) / T, (to.y - from.y + 0.5 * g * T * T) / T, (to.z - from.z) / T);
     this.holder = null;
     this.flightT = 0;
     this.stuckT = 0;
@@ -103,33 +76,34 @@ export class Ball {
     if (this.state === 'held') return events;
     const n = 4;
     const h = dt / n;
-    const { hoop, rimR, rimTube, board } = COURT;
+    const { hoop, rimTube, board } = COURT;
+    const R = rimR();
+    const g = G * MODS.gravity;
     for (let i = 0; i < n; i++) {
       this.prev.copy(this.pos);
-      this.vel.y -= G * h;
+      this.vel.y -= g * h;
       this.pos.addScaledVector(this.vel, h);
 
       const hx = this.pos.x - hoop.x;
       const hz = this.pos.z - hoop.z;
       const hd = Math.hypot(hx, hz);
 
-      // Net: slows the ball as it drops through.
-      if (this.pos.y < hoop.y && this.pos.y > hoop.y - 0.55 && hd < rimR) {
+      // Net: slows the ball as it drops through and pulls it to the middle.
+      if (this.pos.y < hoop.y && this.pos.y > hoop.y - 0.55 && hd < R) {
         this.vel.x *= 0.9;
         this.vel.z *= 0.9;
         if (this.vel.y < -3.2) this.vel.y = -3.2;
-        // Pull it towards the middle of the net.
         this.vel.x -= hx * 40 * h;
         this.vel.z -= hz * 40 * h;
       }
 
-      if (this.prev.y >= hoop.y && this.pos.y < hoop.y && hd < rimR - BALL_R * 0.3 && this.vel.y < 0) {
+      if (this.prev.y >= hoop.y && this.pos.y < hoop.y && hd < R - BALL_R * 0.3 && this.vel.y < 0) {
         events.push({ type: 'score' });
       }
 
       if (this.rimOn && hd > 1e-4) {
-        const qx = hoop.x + (hx / hd) * rimR;
-        const qz = hoop.z + (hz / hd) * rimR;
+        const qx = hoop.x + (hx / hd) * R;
+        const qz = hoop.z + (hz / hd) * R;
         const dx = this.pos.x - qx;
         const dy = this.pos.y - hoop.y;
         const dz = this.pos.z - qz;
@@ -158,7 +132,7 @@ export class Ball {
       const inX = Math.abs(this.pos.x - hoop.x) < board.halfW + BALL_R * 0.4;
       const inY = this.pos.y > board.bottom - BALL_R * 0.4 && this.pos.y < board.top + BALL_R * 0.4;
       const front = board.z + BALL_R;
-      const back = board.z - 0.05 - BALL_R;
+      const back = board.z - 0.1 - BALL_R;
       if (inX && inY) {
         if (this.prev.z >= front - 1e-3 && this.pos.z < front && this.vel.z < 0) {
           this.pos.z = front;
@@ -181,10 +155,13 @@ export class Ball {
         this.pos.y = BALL_R;
         if (this.vel.y < 0) {
           const impact = -this.vel.y;
-          this.vel.y = impact > 0.9 ? impact * 0.68 : 0;
+          this.vel.y = impact > 0.9 ? impact * MODS.bounce : 0;
           this.vel.x *= 0.9;
           this.vel.z *= 0.9;
-          if (impact > 1.2) events.push({ type: 'floor', power: impact });
+          if (impact > 1.2) {
+            events.push({ type: 'floor', power: impact });
+            this.squash = Math.min(1, impact / 7);
+          }
         }
       }
       if (this.pos.y <= BALL_R + 1e-3 && this.vel.y === 0) {
@@ -193,7 +170,7 @@ export class Ball {
         this.vel.z *= f;
       }
 
-      // Invisible walls at the stands keep the ball in play.
+      // Invisible walls at the edge of the court keep the ball in play.
       const W = BALL_WALLS;
       if (Math.abs(this.pos.x) > W.x) {
         this.pos.x = Math.sign(this.pos.x) * W.x;
@@ -226,16 +203,19 @@ export class Ball {
     if (this.state === 'shot') {
       // Backspin.
       tmpAxis.set(this.vel.z, 0, -this.vel.x).normalize();
-      tmpQ.setFromAxisAngle(tmpAxis, -14 * dt);
+      tmpQ.setFromAxisAngle(tmpAxis, -12 * dt);
       this.mesh.quaternion.premultiply(tmpQ);
-    } else if (sp > 0.05) {
+    } else if (sp > 0.05 && this.state !== 'held') {
       tmpAxis.set(this.vel.z, 0, -this.vel.x).normalize();
-      tmpQ.setFromAxisAngle(tmpAxis, (sp / BALL_R) * dt * 0.6);
+      tmpQ.setFromAxisAngle(tmpAxis, (sp / BALL_R) * dt * 0.5);
       this.mesh.quaternion.premultiply(tmpQ);
     } else if (this.state === 'held') {
-      tmpQ.setFromAxisAngle(UP, dt * 3);
+      tmpQ.setFromAxisAngle(UP, dt * 2);
       this.mesh.quaternion.premultiply(tmpQ);
     }
+    this.squash = Math.max(0, this.squash - dt * 6);
+    const sq = Math.sin(this.squash * Math.PI) * 0.35;
+    this.mesh.scale.set(SIZE * (1 + sq * 0.6), SIZE * (1 - sq), SIZE * (1 + sq * 0.6));
 
     this.trailTick -= dt;
     if (this.trailOn && this.trailTick <= 0) {
@@ -253,8 +233,8 @@ export class Ball {
       }
       t.life -= dt * 3.2;
       t.mesh.visible = true;
-      t.mesh.material.opacity = Math.max(0, t.life) * 0.55;
-      t.mesh.scale.setScalar(0.3 + t.life * 0.7);
+      t.mesh.material.opacity = Math.max(0, t.life) * 0.6;
+      t.mesh.scale.setScalar(SIZE * (0.25 + t.life * 0.6));
     }
   }
 }

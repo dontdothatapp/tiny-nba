@@ -1,40 +1,30 @@
 import * as THREE from 'three';
-import { PLAYER, COURT, BOUNDS, BODY, HEIGHTS, G, clamp, damp } from './config.js';
+import { PLAYER, COURT, BOUNDS, BODY, HEIGHTS, MODS, G, clamp, damp } from './config.js';
+import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, partColor } from './animals.js';
+import { pixelTexture, drawNumber, UNIT_BOX } from './voxel.js';
 
-const SKINS = ['#8d5524', '#c68642', '#e0ac69', '#f1c27d', '#ffdbac', '#6b4423'];
-const HAIRS = ['#1a1a1a', '#2e1c10', '#5a3d22', '#c98f3a', '#1a1a1a'];
-const STYLES = ['buzz', 'fro', 'band', 'top', 'bald', 'buzz'];
+const SHOE = '#fff6e9';
 
-const geo = {
-  leg: new THREE.CapsuleGeometry(0.1, 0.5, 3, 8),
-  shoe: new THREE.BoxGeometry(0.18, 0.12, 0.32),
-  shorts: new THREE.CylinderGeometry(0.29, 0.32, 0.34, 12),
-  torso: new THREE.CapsuleGeometry(0.27, 0.32, 4, 12),
-  arm: new THREE.CapsuleGeometry(0.075, 0.36, 3, 8),
-  hand: new THREE.SphereGeometry(0.09, 8, 6),
-  head: new THREE.SphereGeometry(0.28, 16, 12),
-  eye: new THREE.SphereGeometry(0.035, 6, 4),
-  cap: new THREE.SphereGeometry(0.295, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
-  fro: new THREE.SphereGeometry(0.37, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-  band: new THREE.CylinderGeometry(0.292, 0.292, 0.07, 16, 1, true),
-  top: new THREE.CylinderGeometry(0.22, 0.27, 0.3, 12),
-  number: new THREE.CylinderGeometry(0.285, 0.285, 0.34, 10, 1, true, Math.PI - 0.62, 1.24),
-  ring: new THREE.RingGeometry(0.52, 0.66, 36),
-};
-
-function numberTexture(n, color) {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = color;
-  ctx.font = '104px "Lilita One", "Arial Black", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(n), 64, 70);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+function jerseyTextures(colors, number) {
+  const front = pixelTexture(16, 16, ({ rect, px }) => {
+    rect(0, 0, 16, 16, colors.jersey);
+    // V-neck collar and side trim.
+    for (let i = 0; i < 3; i++) {
+      px(6 + i, i, colors.trim);
+      px(9 - i, i, colors.trim);
+    }
+    rect(0, 0, 1, 16, colors.trim);
+    rect(15, 0, 1, 16, colors.trim);
+    drawNumber({ rect }, number, 8, 7, 1, colors.trim);
+  });
+  const back = pixelTexture(16, 16, ({ rect }) => {
+    rect(0, 0, 16, 16, colors.jersey);
+    rect(4, 0, 8, 1, colors.trim);
+    rect(0, 0, 1, 16, colors.trim);
+    rect(15, 0, 1, 16, colors.trim);
+    drawNumber({ rect }, number, 8, 3, 2, colors.trim);
+  });
+  return { front, back };
 }
 
 const angleDiff = (a, b) => {
@@ -43,6 +33,15 @@ const angleDiff = (a, b) => {
   if (d < -Math.PI) d += Math.PI * 2;
   return d;
 };
+
+function box(parent, w, h, d, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(UNIT_BOX, mat);
+  m.scale.set(w, h, d);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
 
 export class Player {
   constructor({ team, slot, number, colors, seed }) {
@@ -68,6 +67,10 @@ export class Player {
     this.spin = 0;
     this.pendingJump = -1;
     this.mark = null;
+    this.squash = 0;
+    this.landed = 0; // impact speed of the last landing, read and cleared by the game
+    this.expr = 'normal';
+    this.exprT = 0;
     this.build(colors, seed);
   }
 
@@ -76,91 +79,103 @@ export class Player {
   }
 
   build(colors, seed) {
-    const look = {
-      skin: SKINS[seed % SKINS.length],
-      hair: HAIRS[(seed * 7 + 3) % HAIRS.length],
-      style: STYLES[(seed * 5 + 1) % STYLES.length],
-    };
-    const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.62 });
-    const jersey = mat(colors.jersey);
+    const species = SPECIES_NAMES[seed % SPECIES_NAMES.length];
+    const def = SPECIES[species];
+    const fur = def.furs[(seed * 7 + 3) % def.furs.length];
+    this.species = species;
+    this.fur = fur;
+    const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+    const furMat = mat(fur);
     const shorts = mat(colors.shorts);
-    const trim = mat(colors.trim);
-    const skin = mat(look.skin);
-    const shoe = mat('#ffffff');
-    const hair = mat(look.hair);
-    const dark = mat('#141414');
-    const add = (parent, g, m, x = 0, y = 0, z = 0) => {
-      const mesh = new THREE.Mesh(g, m);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      parent.add(mesh);
-      return mesh;
-    };
+    const jersey = mat(colors.jersey);
+    const tex = jerseyTextures(colors, this.number);
+    const torsoMats = [jersey, jersey, jersey, jersey, mat('#ffffff'), mat('#ffffff')];
+    torsoMats[4].map = tex.front;
+    torsoMats[5].map = tex.back;
+    this.faceMat = new THREE.MeshLambertMaterial({ map: faceTexture(species, 'normal', fur) });
+    const headMats = [furMat, furMat, furMat, furMat, this.faceMat, furMat];
 
     const root = new THREE.Group();
-    root.scale.setScalar(BODY);
     const body = new THREE.Group();
     root.add(body);
 
     this.legs = [-1, 1].map((s) => {
       const pivot = new THREE.Group();
-      pivot.position.set(0.14 * s, 0.86, 0);
-      add(pivot, geo.leg, skin, 0, -0.42, 0);
-      add(pivot, geo.shoe, shoe, 0, -0.8, 0.05);
+      pivot.position.set(0.15 * s, 0.46, 0);
+      box(pivot, 0.22, 0.36, 0.22, furMat, 0, -0.16, 0);
+      box(pivot, 0.26, 0.13, 0.34, mat(SHOE), 0, -0.395, 0.04);
       body.add(pivot);
       return pivot;
     });
-    add(body, geo.shorts, shorts, 0, 0.84, 0);
+    box(body, 0.62, 0.27, 0.4, shorts, 0, 0.59, 0);
+
     const torso = new THREE.Group();
-    torso.position.y = 1.0;
+    torso.position.y = 0.72;
     body.add(torso);
-    add(torso, geo.torso, jersey, 0, 0.24, 0);
-    const num = new THREE.Mesh(
-      geo.number,
-      new THREE.MeshStandardMaterial({ map: numberTexture(this.number, colors.trim), transparent: true, alphaTest: 0.3 }),
-    );
-    num.position.y = 0.27;
-    torso.add(num);
+    const chest = new THREE.Mesh(UNIT_BOX, torsoMats);
+    chest.scale.set(0.6, 0.58, 0.38);
+    chest.position.y = 0.29;
+    chest.castShadow = true;
+    torso.add(chest);
 
     this.arms = [-1, 1].map((s) => {
       const pivot = new THREE.Group();
-      pivot.position.set(0.37 * s, 0.44, 0);
-      add(pivot, geo.arm, skin, 0, -0.24, 0);
-      add(pivot, geo.hand, skin, 0, -0.5, 0);
+      pivot.position.set(0.39 * s, 0.5, 0);
+      box(pivot, 0.18, 0.4, 0.18, jersey, 0, -0.14, 0);
+      box(pivot, 0.2, 0.2, 0.2, furMat, 0, -0.4, 0);
       torso.add(pivot);
       return pivot;
     });
 
     const head = new THREE.Group();
-    head.position.y = 0.86;
+    head.position.y = 0.58;
     torso.add(head);
-    add(head, geo.head, skin);
-    add(head, geo.eye, dark, -0.1, 0.03, 0.255);
-    add(head, geo.eye, dark, 0.1, 0.03, 0.255);
-    if (look.style === 'buzz' || look.style === 'band') add(head, geo.cap, hair, 0, 0.02, 0);
-    if (look.style === 'band') add(head, geo.band, trim, 0, 0.1, 0);
-    if (look.style === 'fro') add(head, geo.fro, hair, 0, 0.0, -0.02);
-    if (look.style === 'top') {
-      add(head, geo.cap, hair, 0, 0.02, 0);
-      add(head, geo.top, hair, 0, 0.3, -0.02);
+    const headBox = new THREE.Mesh(UNIT_BOX, headMats);
+    headBox.scale.set(HEAD.w, HEAD.h, HEAD.d);
+    headBox.position.y = HEAD.h / 2;
+    headBox.castShadow = true;
+    head.add(headBox);
+    for (const part of def.parts) {
+      const m = box(head, ...part.size, mat(partColor(part.color, fur)), part.at[0], HEAD.h / 2 + part.at[1], part.at[2]);
+      if (part.rotZ) m.rotation.z = part.rotZ;
     }
 
-    // Floor ring marks the player you control.
+    // Floor ring and a bobbing marker over the head mark the player you control.
     this.ring = new THREE.Mesh(
-      geo.ring,
+      new THREE.RingGeometry(0.5, 0.66, 8),
       new THREE.MeshBasicMaterial({ color: colors.ring, transparent: true, opacity: 0.95, depthWrite: false }),
     );
     this.ring.rotation.x = -Math.PI / 2;
-    this.ring.position.y = 0.025;
+    this.ring.rotation.z = Math.PI / 8;
+    this.ring.position.y = 0.03;
     this.ring.visible = false;
     this.ring.renderOrder = 3;
+    this.marker = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 0.26, 4),
+      new THREE.MeshBasicMaterial({ color: colors.ring }),
+    );
+    this.marker.rotation.x = Math.PI;
+    this.marker.visible = false;
 
+    root.scale.setScalar(BODY);
     this.root = root;
     this.body = body;
     this.torso = torso;
     this.head = head;
     this.group = new THREE.Group();
-    this.group.add(root, this.ring);
+    this.group.add(root, this.ring, this.marker);
+  }
+
+  setHighlight(on) {
+    this.ring.visible = on;
+    this.marker.visible = on;
+  }
+
+  setExpression(expr, dur = 1) {
+    this.exprT = dur;
+    if (expr === this.expr) return;
+    this.expr = expr;
+    this.faceMat.map = faceTexture(this.species, expr, this.fur);
   }
 
   forward() {
@@ -173,12 +188,14 @@ export class Player {
     const r = { x: f.z, z: -f.x }; // player's right-hand side
     const a = this.action;
     if (a && (a.type === 'shot' || a.type === 'dunk')) {
+      // Held up over the head, "item get" style.
       const lift = a.type === 'dunk' ? HEIGHTS.slam : HEIGHTS.release;
-      out.set(this.pos.x + f.x * 0.22, this.y + lift, this.pos.z + f.z * 0.22);
+      const bob = a.type === 'shot' && !a.released ? Math.sin(a.t * 30) * 0.03 : 0;
+      out.set(this.pos.x + f.x * 0.08, this.y + lift + bob, this.pos.z + f.z * 0.08);
       return false;
     }
     if (a && a.type === 'hold') {
-      out.set(this.pos.x + f.x * 0.42, this.y + HEIGHTS.chest, this.pos.z + f.z * 0.42);
+      out.set(this.pos.x + f.x * 0.5, this.y + HEIGHTS.chest, this.pos.z + f.z * 0.5);
       return false;
     }
     const sp = Math.hypot(this.vel.x, this.vel.z);
@@ -190,14 +207,14 @@ export class Player {
       // Crossover: ball swaps hands low and quick.
       const k = clamp(a.t / a.dur, 0, 1);
       side = -this.dribbleSide + 2 * this.dribbleSide * k;
-      height = 0.55;
+      height = 0.5;
     }
     const bounce = Math.abs(Math.sin(this.dribblePhase));
     const bounced = Math.floor(this.dribblePhase / Math.PI) !== Math.floor(prev / Math.PI);
     out.set(
-      this.pos.x + (r.x * side * 0.36 + f.x * 0.3) * BODY,
+      this.pos.x + (r.x * side * 0.42 + f.x * 0.32) * BODY,
       0.15 + bounce * height,
-      this.pos.z + (r.z * side * 0.36 + f.z * 0.3) * BODY,
+      this.pos.z + (r.z * side * 0.42 + f.z * 0.32) * BODY,
     );
     return bounced;
   }
@@ -243,9 +260,11 @@ export class Player {
       this.pos.z += this.vel.z * dt;
 
       if (this.airborne) {
-        this.vy -= G * dt;
+        this.vy -= G * MODS.gravity * dt;
         this.y += this.vy * dt;
         if (this.y <= 0) {
+          this.landed = -this.vy;
+          this.squash = Math.min(1, -this.vy / 6);
           this.y = 0;
           this.vy = 0;
           if (a && (a.type === 'block' || (a.type === 'shot' && a.released))) this.action = null;
@@ -296,83 +315,80 @@ export class Player {
     const k = clamp(sp / PLAYER.speed, 0, 1.2);
     const grounded = !this.airborne && !(a && (a.type === 'dunk' || a.type === 'hang'));
     if (grounded) this.runPhase += dt * (3 + sp * 2.1);
-    const swing = grounded ? Math.sin(this.runPhase) * 0.85 * k : 0.25;
+    const swing = grounded ? Math.sin(this.runPhase) * 0.9 * k : 0.25;
 
     let legL = swing;
     let legR = -swing;
-    let armL = -swing * 0.7;
-    let armR = swing * 0.7;
-    let armLz = -0.14;
-    let armRz = 0.14;
-    let lean = 0.16 * k;
+    let armL = -swing * 0.8;
+    let armR = swing * 0.8;
+    let armLz = -0.12;
+    let armRz = 0.12;
+    let lean = 0.14 * k;
     let tilt = 0;
 
-    const ballArm = this.dribbleSide > 0 ? 'R' : 'L';
     if (this.hasBall && !a) {
-      const d = -0.45 - Math.abs(Math.sin(this.dribblePhase)) * 0.45;
-      if (ballArm === 'R') armR = d;
-      else armL = d;
+      const d = -0.5 - Math.abs(Math.sin(this.dribblePhase)) * 0.5;
+      if (this.dribbleSide > 0) armL = d;
+      else armR = d;
     }
     if (a) {
       switch (a.type) {
         case 'shot':
         case 'dunk':
-          armL = armR = -2.75;
-          armLz = 0.1;
-          armRz = -0.1;
+          armL = armR = -3.0;
+          armLz = 0.15;
+          armRz = -0.15;
           lean = -0.05;
-          if (a.released) armL = armR = -2.35;
-          legL = 0.25;
-          legR = -0.1;
+          if (a.released) armL = armR = -2.4;
+          legL = 0.35;
+          legR = -0.15;
           break;
         case 'hang':
-          armL = armR = -3.05;
+          armL = armR = -3.1;
           armLz = armRz = 0;
-          legL = 0.3;
-          legR = 0.15;
+          legL = 0.4 + Math.sin(t * 18) * 0.3;
+          legR = 0.2 - Math.sin(t * 18) * 0.3;
           lean = 0;
           break;
         case 'block':
-          armL = armR = -3.0;
-          armLz = -0.28;
-          armRz = 0.28;
-          legL = 0.35;
-          legR = 0.2;
+          armL = armR = -3.05;
+          armLz = -0.35;
+          armRz = 0.35;
+          legL = 0.4;
+          legR = 0.25;
           break;
         case 'steal':
         case 'reach': {
-          const reach = a.type === 'steal' ? -1.6 : -1.1;
-          armR = reach;
-          armL = -0.4;
+          armR = armL = a.type === 'steal' ? -1.7 : -1.2;
           lean = 0.45;
           break;
         }
         case 'stumble':
-          tilt = Math.sin(a.t * 22) * 0.3;
+          tilt = Math.sin(a.t * 22) * 0.35;
           lean = -0.3;
-          armL = -1.2;
-          armR = -0.8;
-          armLz = -0.7;
-          armRz = 0.7;
+          armL = -1.4;
+          armR = -1.0;
+          armLz = -0.8;
+          armRz = 0.8;
           break;
         case 'celebrate':
-          armL = -2.8 + Math.sin(t * 16) * 0.25;
-          armR = -2.8 - Math.sin(t * 16) * 0.25;
-          armLz = -0.3;
-          armRz = 0.3;
+          armL = -2.9 + Math.sin(t * 16) * 0.3;
+          armR = -2.9 - Math.sin(t * 16) * 0.3;
+          armLz = -0.4;
+          armRz = 0.4;
           break;
         case 'hold':
-          armL = armR = -0.9;
-          armLz = 0.25;
-          armRz = -0.25;
+          armL = armR = -1.0;
+          armLz = 0.3;
+          armRz = -0.3;
           break;
         default:
           break;
       }
     }
     if (!grounded && a?.type !== 'hang' && a?.type !== 'block' && a?.type !== 'shot' && a?.type !== 'dunk') {
-      legL = 0.4;
-      legR = -0.2;
+      legL = 0.5;
+      legR = -0.25;
     }
 
     const s = damp(22, dt);
@@ -386,7 +402,21 @@ export class Player {
     A[1].rotation.z += (armRz - A[1].rotation.z) * s;
     this.torso.rotation.x += (lean - this.torso.rotation.x) * s;
     this.body.rotation.z += (tilt - this.body.rotation.z) * s;
-    this.body.position.y = grounded ? Math.abs(Math.sin(this.runPhase)) * 0.07 * k : 0;
+    this.body.position.y = grounded ? Math.abs(Math.sin(this.runPhase)) * 0.08 * k : 0;
+
+    // Squash on landing, stretch while rising.
+    this.squash = Math.max(0, this.squash - dt * 5);
+    const stretch = !grounded ? clamp(this.vy / 7, -0.08, 0.14) : 0;
+    const sq = Math.sin(this.squash * Math.PI) * 0.28 + this.squash * 0.06;
+    const sy = 1 - sq + stretch;
+    const sxz = 1 + sq * 0.6 - stretch * 0.5;
+    this.root.scale.set(BODY * sxz, BODY * sy, BODY * sxz);
+    this.head.scale.setScalar(MODS.heads);
+
+    if (this.exprT > 0) {
+      this.exprT -= dt;
+      if (this.exprT <= 0) this.setExpression('normal', 0);
+    }
 
     if (a && a.type === 'juke') this.spin = (a.t / a.dur) * Math.PI * 2 * (a.spinDir || 1);
     else this.spin += (0 - this.spin) * damp(20, dt);
@@ -396,5 +426,9 @@ export class Player {
     this.ring.position.x = this.pos.x;
     this.ring.position.z = this.pos.z;
     this.ring.scale.setScalar(1 + Math.sin(t * 6) * 0.06);
+    const headTop = (2.06 + (MODS.heads - 1) * 0.76) * BODY;
+    this.marker.position.set(this.pos.x, this.y + headTop + 0.45 + Math.abs(Math.sin(t * 4)) * 0.15, this.pos.z);
+    this.marker.rotation.y = t * 2;
   }
 }
+

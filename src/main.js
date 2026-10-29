@@ -5,7 +5,9 @@ import { UI } from './ui.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { CameraRig } from './camera.js';
-import { DIFFICULTY, MODES } from './config.js';
+import { FX } from './fx.js';
+import { SlotMachine, iconURL } from './slots.js';
+import { DIFFICULTY, MODES, HEIGHTS } from './config.js';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'tiny-hoops-settings';
@@ -53,8 +55,11 @@ async function boot() {
   const court = buildCourt(scene, renderer);
   const ui = new UI();
   const audio = new Sound();
-  const game = new Game({ scene, court, ui, audio, rig });
+  const fx = new FX(scene);
+  const slot = new SlotMachine($('#app'), audio);
+  const game = new Game({ scene, court, ui, audio, rig, fx, slot });
   const settings = loadSettings();
+  document.querySelectorAll('.sym').forEach((el) => (el.style.backgroundImage = `url(${iconURL(el.dataset.sym)})`));
   let screen = 'menu';
   const input = new Input({ onPause: () => togglePause() });
   document.body.classList.toggle('touch', input.touchMode);
@@ -94,6 +99,10 @@ async function boot() {
       b.setAttribute('aria-pressed', String(!audio.muted));
       b.querySelector('span').textContent = audio.muted ? 'Sound off' : 'Sound on';
     });
+    document.querySelectorAll('.music-toggle').forEach((b) => {
+      b.setAttribute('aria-pressed', String(audio.musicOn));
+      b.querySelector('span').textContent = audio.musicOn ? 'Music on' : 'Music off';
+    });
   }
   document.querySelectorAll('.sound-toggle').forEach((b) =>
     b.addEventListener('click', () => {
@@ -103,7 +112,18 @@ async function boot() {
       audio.click();
     }),
   );
+  document.querySelectorAll('.music-toggle').forEach((b) =>
+    b.addEventListener('click', () => {
+      audio.unlock();
+      audio.setMusic(!audio.musicOn);
+      syncSound();
+      audio.click();
+    }),
+  );
   syncSound();
+  // Browsers only allow sound after a tap or key press.
+  window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
+  window.addEventListener('keydown', () => audio.unlock(), { once: true });
 
   function show(name) {
     screen = name;
@@ -168,6 +188,7 @@ async function boot() {
       ['Field goals', pct(s0.fgm, s0.fga), pct(s1.fgm, s1.fga)],
       ['2-pointers', pct(s0.twoM, s0.twoA), pct(s1.twoM, s1.twoA)],
       ['Dunks', s0.dunks, s1.dunks],
+      ['Jinxes', s0.jinxes, s1.jinxes],
       ['Blocks', s0.blocks, s1.blocks],
       ['Steals', s0.steals, s1.steals],
     ];
@@ -192,7 +213,8 @@ async function boot() {
   startDemo();
   document.body.classList.add('ready');
 
-  // Fixed-step simulation, render every frame.
+  // Fixed-step simulation, render every frame. The world can run slower
+  // than real time (reels, hit-stops); the reels and camera never do.
   const STEP = 1 / 60;
   let acc = 0;
   let last = performance.now();
@@ -201,22 +223,29 @@ async function boot() {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     input.poll();
-    const simDt = game.paused ? 0 : dt;
+    const ts = game.timeScale(dt);
     if (!game.paused) {
       acc += dt;
       let n = 0;
       while (acc >= STEP && n < 6) {
-        game.update(STEP, input);
+        game.update(STEP * ts, input);
         input.consumeEdges();
         acc -= STEP;
         n++;
       }
       if (n === 6) acc = 0;
+      if (slot.isOpen && game.slotShooter) {
+        const sh = game.slotShooter;
+        const head = ui.project({ x: sh.pos.x, y: sh.y + HEIGHTS.head, z: sh.pos.z }, camera);
+        const foot = ui.project({ x: sh.pos.x, y: 0, z: sh.pos.z }, camera);
+        slot.update(dt, { x: head.x, headY: head.y, footY: foot.y }, window.innerWidth, window.innerHeight, rig.portrait);
+      }
     }
+    const simDt = dt * ts;
     game.render(simDt);
     court.update(now / 1000, simDt);
-    rig.update(dt, game.ball.pos, now / 1000);
-    ui.update(simDt, camera, game);
+    rig.update(dt, game.cameraFocus(), now / 1000);
+    ui.update(game.paused ? 0 : dt, camera, game);
     renderer.render(scene, camera);
   }
   requestAnimationFrame(frame);

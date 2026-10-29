@@ -1,13 +1,6 @@
 import * as THREE from 'three';
-import {
-  PLAYER,
-  HEIGHTS,
-  METER_PERFECT,
-  METER_PERFECT_WINDOW,
-  METER_GOOD_WINDOW,
-  METER_AUTO_RELEASE,
-  distToHoop,
-} from './config.js';
+import { PLAYER, distToHoop } from './config.js';
+import { iconURL } from './slots.js';
 
 const $ = (s) => document.querySelector(s);
 const v = new THREE.Vector3();
@@ -15,24 +8,21 @@ const v = new THREE.Vector3();
 export class UI {
   constructor() {
     this.world = $('#world');
-    this.meter = $('#meter');
-    this.meterFillEl = this.meter.querySelector('.m-fill');
-    this.meterGood = this.meter.querySelector('.m-good');
-    this.meterPerfect = this.meter.querySelector('.m-perfect');
     this.bannerEl = $('#banner');
     this.bannerTitle = this.bannerEl.querySelector('.b-title');
     this.bannerSub = this.bannerEl.querySelector('.b-sub');
+    this.flashEl = $('#flash');
     this.scoreEls = [$('#score0'), $('#score1')];
     this.nameEls = [$('#name0'), $('#name1')];
     this.possEls = [$('#poss0'), $('#poss1')];
+    this.sideEls = [$('.side.s0'), $('.side.s1')];
     this.clockEl = $('#clock');
     this.targetEl = $('#target');
     this.clearTag = $('#clear-tag');
+    this.eventTag = $('#event-tag');
     this.btn = { a: $('#btn-a'), b: $('#btn-b'), c: $('#btn-c') };
     this.hint = $('#keys-hint');
     this.pops = [];
-    this.meterOn = false;
-    this.meterHold = 0;
     this.bannerTimer = 0;
     this.lastClock = null;
     this.lastCtx = '';
@@ -45,9 +35,14 @@ export class UI {
     this.h = h;
   }
 
+  project(pos, camera) {
+    v.copy(pos).project(camera);
+    return { x: ((v.x + 1) / 2) * this.w, y: ((1 - v.y) / 2) * this.h };
+  }
+
   setTeams(teams, demo) {
     teams.forEach((t, i) => {
-      this.nameEls[i].textContent = demo ? (i === 0 ? 'SUN' : 'ROSE') : t.colors.name;
+      this.nameEls[i].textContent = demo ? (i === 0 ? 'SUNS' : 'BERRIES') : t.colors.name;
       document.documentElement.style.setProperty(`--team${i}`, t.colors.jersey);
     });
   }
@@ -79,6 +74,15 @@ export class UI {
     this.clearTag.hidden = !needsClear;
   }
 
+  setFire(team, on) {
+    this.sideEls[team].classList.toggle('fire', on);
+  }
+
+  setEvent(title, left) {
+    this.eventTag.hidden = !title;
+    if (title) this.eventTag.textContent = `${title} · ${left}`;
+  }
+
   banner(title, sub = '', ms = 1000) {
     this.bannerTitle.textContent = title;
     this.bannerSub.textContent = sub;
@@ -89,44 +93,55 @@ export class UI {
     this.bannerTimer = ms / 1000;
   }
 
+  hideBanner() {
+    this.bannerTimer = 0;
+    this.bannerEl.classList.remove('show');
+  }
+
+  flash(color = '#ffffff', strength = 0.6) {
+    const el = this.flashEl;
+    el.style.background = color;
+    el.style.setProperty('--flash', strength);
+    el.classList.remove('go');
+    void el.offsetWidth;
+    el.classList.add('go');
+  }
+
+  addPop(el, pos, life = 1.15) {
+    this.world.appendChild(el);
+    this.pops.push({ el, pos: pos.clone(), t: 0, life });
+  }
+
   popup(text, pos, cls = '') {
     const el = document.createElement('div');
     el.className = `pop ${cls}`;
     const inner = document.createElement('span');
     inner.textContent = text;
     el.appendChild(inner);
-    this.world.appendChild(el);
-    this.pops.push({ el, pos: pos.clone(), t: 0, life: 1.15 });
+    this.addPop(el, pos);
+  }
+
+  // What the CPU's reels rolled, floated over the shooter.
+  reelPopup(syms, pos, label, kind) {
+    const el = document.createElement('div');
+    el.className = `pop reelpop ${kind}`;
+    const inner = document.createElement('span');
+    const icons = document.createElement('b');
+    for (const s of syms) {
+      const i = document.createElement('i');
+      i.style.backgroundImage = `url(${iconURL(s)})`;
+      icons.appendChild(i);
+    }
+    const text = document.createElement('em');
+    text.textContent = label;
+    inner.append(icons, text);
+    el.appendChild(inner);
+    this.addPop(el, pos, 1.4);
   }
 
   clearPops() {
     for (const p of this.pops) p.el.remove();
     this.pops = [];
-    this.meter.classList.remove('show');
-    this.meterOn = false;
-  }
-
-  meterStart(windowScale) {
-    const toPct = (f) => `${(f / METER_AUTO_RELEASE) * 100}%`;
-    const g = METER_GOOD_WINDOW * windowScale;
-    const p = METER_PERFECT_WINDOW * windowScale;
-    this.meterGood.style.bottom = toPct(METER_PERFECT - g);
-    this.meterGood.style.height = toPct(g * 2);
-    this.meterPerfect.style.bottom = toPct(METER_PERFECT - p);
-    this.meterPerfect.style.height = toPct(p * 2);
-    this.meter.className = 'show';
-    this.meterOn = true;
-    this.meterHold = 0;
-    this.meterFill(0);
-  }
-
-  meterFill(f) {
-    this.meterFillEl.style.height = `${Math.min(1, f / METER_AUTO_RELEASE) * 100}%`;
-  }
-
-  meterRelease(quality) {
-    this.meter.className = `show q-${quality}`;
-    this.meterHold = 0.5;
   }
 
   update(dt, camera, game) {
@@ -138,32 +153,13 @@ export class UI {
         this.pops.splice(i, 1);
         continue;
       }
-      v.copy(p.pos).project(camera);
-      const x = ((v.x + 1) / 2) * this.w;
-      const y = ((1 - v.y) / 2) * this.h;
-      p.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      const s = this.project(p.pos, camera);
+      p.el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px)`;
     }
-
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.bannerEl.classList.remove('show');
     }
-
-    const c = game.controlled;
-    if (this.meterOn && c) {
-      if (this.meterHold > 0) {
-        this.meterHold -= dt;
-        if (this.meterHold <= 0) {
-          this.meter.classList.remove('show');
-          this.meterOn = false;
-        }
-      }
-      v.set(c.pos.x, c.y + HEIGHTS.head - 0.3, c.pos.z).project(camera);
-      const x = ((v.x + 1) / 2) * this.w + 34;
-      const y = ((1 - v.y) / 2) * this.h;
-      this.meter.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-    }
-
     this.updateButtons(game);
   }
 
@@ -171,7 +167,9 @@ export class UI {
     const p = game.controlled;
     if (!p) return;
     let ctx;
-    if (p.hasBall) {
+    if (game.slot.isOpen) {
+      ctx = `s|${game.slot.opts.mode === 'jinx' ? 'JINX' : 'STOP'}`;
+    } else if (p.hasBall) {
       const dunk = distToHoop(p.pos.x, p.pos.z) < PLAYER.dunkRange;
       const blocked = game.needsClear && game.offense === p.team;
       ctx = `o|${dunk ? 'DUNK' : 'SHOOT'}|${blocked ? 1 : 0}|${game.size > 1 ? 1 : 0}`;
@@ -183,18 +181,22 @@ export class UI {
     if (ctx === this.lastCtx) return;
     this.lastCtx = ctx;
     const [side, aLabel, blocked, pass] = ctx.split('|');
+    const slot = side === 's';
     const offense = side === 'o';
     this.btn.a.querySelector('span').textContent = aLabel;
     this.btn.a.classList.toggle('dim', blocked === '1');
+    this.btn.a.classList.toggle('def', side === 'd');
+    this.btn.a.classList.toggle('reeling', slot);
     this.btn.b.querySelector('span').textContent = offense ? 'JUKE' : 'STEAL';
-    this.btn.c.hidden = !(offense && pass === '1');
-    this.btn.a.classList.toggle('def', !offense);
     this.btn.b.classList.toggle('def', !offense);
+    this.btn.b.hidden = slot;
+    this.btn.c.hidden = !(offense && pass === '1');
     if (this.hint) {
-      const shoot = aLabel === 'DUNK' ? '<b>Space</b> dunk' : '<b>Hold Space</b> shoot, let go in the green';
-      this.hint.innerHTML = offense
-        ? `${shoot} · <b>Shift</b> juke${pass === '1' ? ' · <b>E</b> pass' : ''}`
-        : `<b>Space</b> ${aLabel === 'BLOCK' ? 'block' : 'jump'} · <b>Shift</b> steal`;
+      if (slot) this.hint.innerHTML = `<b>Space</b> ${aLabel === 'JINX' ? 'stop the CPU reel on anything else' : 'stop the next reel'}`;
+      else if (offense) {
+        const shoot = aLabel === 'DUNK' ? '<b>Space</b> dunk' : '<b>Space</b> shoot (spin the reels)';
+        this.hint.innerHTML = `${shoot} · <b>Shift</b> juke${pass === '1' ? ' · <b>E</b> pass' : ''}`;
+      } else this.hint.innerHTML = `<b>Space</b> ${aLabel === 'BLOCK' ? 'block' : 'jump'} · <b>Shift</b> steal`;
     }
   }
 }

@@ -1,14 +1,35 @@
 // Every sound is synthesised with WebAudio, so the game ships no audio files.
 
-const STORE_KEY = 'tiny-hoops-muted';
+const STORE_KEY = 'tiny-hoops-audio';
+
+// Cozy four-bar loop: Fmaj7, Em7, Dm7, G7 (MIDI note numbers).
+const CHORDS = [
+  [53, 57, 60, 64],
+  [52, 55, 59, 62],
+  [50, 53, 57, 60],
+  [55, 59, 62, 65],
+];
+const PENTA = [72, 74, 76, 79, 81, 84];
+const midi = (n) => 440 * 2 ** ((n - 69) / 12);
 
 export class Sound {
   constructor() {
     this.ctx = null;
     this.master = null;
     this.muted = false;
+    this.musicOn = true;
     try {
-      this.muted = localStorage.getItem(STORE_KEY) === '1';
+      const s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+      this.muted = !!s.muted;
+      this.musicOn = s.music !== false;
+    } catch {
+      /* storage blocked */
+    }
+  }
+
+  save() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ muted: this.muted, music: this.musicOn }));
     } catch {
       /* storage blocked */
     }
@@ -22,29 +43,35 @@ export class Sound {
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.8;
       this.master.connect(this.ctx.destination);
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = this.musicOn ? 0.12 : 0;
+      this.musicGain.connect(this.master);
       const len = this.ctx.sampleRate * 2;
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noiseBuf.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.startAmbience();
+      this.startMusic();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
 
   setMuted(m) {
     this.muted = m;
-    try {
-      localStorage.setItem(STORE_KEY, m ? '1' : '0');
-    } catch {
-      /* storage blocked */
-    }
+    this.save();
     if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05);
+  }
+
+  setMusic(on) {
+    this.musicOn = on;
+    this.save();
+    if (this.musicGain) this.musicGain.gain.setTargetAtTime(on ? 0.12 : 0, this.ctx.currentTime, 0.2);
   }
 
   // Quiet the game while menus are up.
   setDucked(d) {
-    if (this.ambGain) this.ambGain.gain.setTargetAtTime(d ? 0.008 : 0.03, this.ctx.currentTime, 0.3);
     this.ducked = d;
+    if (this.ambGain) this.ambGain.gain.setTargetAtTime(d ? 0.006 : 0.022, this.ctx.currentTime, 0.3);
   }
 
   get ok() {
@@ -60,10 +87,47 @@ export class Sound {
     f.frequency.value = 650;
     f.Q.value = 0.4;
     this.ambGain = this.ctx.createGain();
-    this.ambGain.gain.value = 0.008;
+    this.ambGain.gain.value = 0.006;
     src.connect(f).connect(this.ambGain).connect(this.master);
     src.start();
   }
+
+  // ---- music: a tiny look-ahead sequencer ----
+
+  startMusic() {
+    const beat = 60 / 96;
+    let step = 0;
+    let next = this.ctx.currentTime + 0.1;
+    const note = (freq, t, dur, type, gain, out = this.musicGain) => {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = type;
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(out);
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    };
+    const tick = () => {
+      if (!this.ctx) return;
+      while (next < this.ctx.currentTime + 0.5) {
+        const bar = Math.floor(step / 8) % 4;
+        const s = step % 8;
+        const chord = CHORDS[bar];
+        if (s === 0 || s === 4) note(midi(chord[0] - 12), next, beat * 1.6, 'sine', 0.5);
+        note(midi(chord[[0, 1, 2, 3, 2, 1, 2, 3][s]]), next, beat * 0.45, 'triangle', 0.22);
+        if (s % 2 === 1 && Math.random() < 0.45) note(midi(PENTA[Math.floor(Math.random() * PENTA.length)]), next, beat * 0.6, 'sine', 0.16);
+        next += beat / 2;
+        step++;
+      }
+    };
+    tick();
+    setInterval(tick, 150);
+  }
+
+  // ---- building blocks ----
 
   tone({ type = 'sine', freq = 440, to = null, dur = 0.15, gain = 0.2, attack = 0.004, delay = 0 }) {
     if (!this.ok) return;
@@ -102,40 +166,75 @@ export class Sound {
     src.stop(t + dur + 0.05);
   }
 
+  // Animal babble: one quick pitched blip per syllable of the text.
+  babble(text, base = 420) {
+    if (!this.ok) return;
+    const c = this.ctx;
+    const letters = text.replace(/[^a-z]/gi, '').length;
+    const n = Math.max(2, Math.min(9, Math.ceil(letters / 2)));
+    const ratios = [1, 1.125, 1.25, 1.5, 1.667, 2];
+    for (let i = 0; i < n; i++) {
+      const t = c.currentTime + i * 0.072;
+      const o = c.createOscillator();
+      const f = c.createBiquadFilter();
+      const g = c.createGain();
+      o.type = 'square';
+      const fr = base * ratios[Math.floor(Math.random() * ratios.length)];
+      o.frequency.setValueAtTime(fr, t);
+      o.frequency.exponentialRampToValueAtTime(fr * 0.85, t + 0.06);
+      f.type = 'bandpass';
+      f.frequency.value = 1400;
+      f.Q.value = 1.2;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.09, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+      o.connect(f).connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.08);
+    }
+  }
+
+  // ---- game sounds ----
+
   dribble(v = 1) {
-    this.tone({ freq: 140, to: 60, dur: 0.09, gain: 0.32 * v });
-    this.noise({ type: 'lowpass', freq: 500, dur: 0.04, gain: 0.12 * v });
+    this.tone({ freq: 150, to: 65, dur: 0.08, gain: 0.3 * v });
+    this.noise({ type: 'lowpass', freq: 600, dur: 0.035, gain: 0.1 * v });
   }
 
   bounce(power) {
     const v = Math.min(1, power / 6);
-    this.tone({ freq: 130, to: 55, dur: 0.11, gain: 0.35 * v + 0.05 });
+    this.tone({ freq: 140, to: 60, dur: 0.1, gain: 0.32 * v + 0.05 });
   }
 
   rim(power = 3) {
     const v = Math.min(1, power / 5) * 0.6 + 0.25;
-    this.tone({ type: 'triangle', freq: 620, to: 560, dur: 0.4, gain: 0.16 * v });
-    this.tone({ type: 'triangle', freq: 931, to: 890, dur: 0.3, gain: 0.1 * v });
-    this.tone({ type: 'square', freq: 1480, dur: 0.08, gain: 0.04 * v });
-    this.noise({ freq: 2600, q: 2, dur: 0.05, gain: 0.12 * v });
+    this.tone({ type: 'triangle', freq: 620, to: 560, dur: 0.38, gain: 0.15 * v });
+    this.tone({ type: 'triangle', freq: 931, to: 890, dur: 0.28, gain: 0.09 * v });
+    this.tone({ type: 'square', freq: 1480, dur: 0.07, gain: 0.035 * v });
   }
 
   board(power = 3) {
     const v = Math.min(1, power / 5) * 0.7 + 0.3;
-    this.tone({ freq: 210, to: 120, dur: 0.14, gain: 0.25 * v });
-    this.noise({ type: 'lowpass', freq: 1200, dur: 0.09, gain: 0.2 * v });
+    this.tone({ freq: 220, to: 130, dur: 0.12, gain: 0.24 * v });
+    this.noise({ type: 'lowpass', freq: 1200, dur: 0.08, gain: 0.18 * v });
   }
 
   swish() {
-    this.noise({ freq: 5200, to: 2400, q: 0.9, dur: 0.38, attack: 0.05, gain: 0.32 });
-    this.noise({ type: 'highpass', freq: 7000, dur: 0.22, attack: 0.03, gain: 0.08, delay: 0.04 });
+    this.noise({ freq: 5200, to: 2400, q: 0.9, dur: 0.36, attack: 0.05, gain: 0.3 });
+    this.tone({ type: 'triangle', freq: 880, dur: 0.12, gain: 0.07, delay: 0.05 });
+    this.tone({ type: 'triangle', freq: 1320, dur: 0.18, gain: 0.07, delay: 0.12 });
   }
 
   dunk() {
     this.board(6);
     this.rim(6);
-    this.tone({ freq: 90, to: 40, dur: 0.3, gain: 0.45 });
+    this.tone({ freq: 90, to: 40, dur: 0.32, gain: 0.45 });
     this.cheer(1.2);
+  }
+
+  boom() {
+    this.noise({ type: 'lowpass', freq: 900, to: 120, dur: 0.9, attack: 0.005, gain: 0.55 });
+    this.tone({ freq: 90, to: 30, dur: 0.6, gain: 0.5 });
   }
 
   release() {
@@ -143,7 +242,11 @@ export class Sound {
   }
 
   hop() {
-    this.squeak(0.6);
+    this.tone({ freq: 320, to: 620, dur: 0.12, gain: 0.08 });
+  }
+
+  boing() {
+    this.tone({ freq: 220, to: 760, dur: 0.22, gain: 0.12 });
   }
 
   squeak(v = 1) {
@@ -155,12 +258,12 @@ export class Sound {
   }
 
   catch() {
-    this.tone({ freq: 180, to: 90, dur: 0.06, gain: 0.25 });
+    this.tone({ freq: 190, to: 95, dur: 0.06, gain: 0.24 });
   }
 
   steal() {
-    this.squeak();
-    this.tone({ freq: 160, to: 80, dur: 0.07, gain: 0.25, delay: 0.03 });
+    this.tone({ freq: 900, to: 300, dur: 0.09, gain: 0.14 });
+    this.tone({ freq: 160, to: 80, dur: 0.07, gain: 0.22, delay: 0.03 });
   }
 
   block() {
@@ -169,9 +272,38 @@ export class Sound {
     this.ooh(0.8);
   }
 
-  perfect() {
-    this.tone({ freq: 1318, dur: 0.12, gain: 0.08 });
-    this.tone({ freq: 1976, dur: 0.18, gain: 0.07, delay: 0.05 });
+  reelTick() {
+    this.noise({ type: 'highpass', freq: 3500, dur: 0.018, gain: 0.05 });
+  }
+
+  reelStop() {
+    this.tone({ type: 'square', freq: 260, to: 130, dur: 0.06, gain: 0.06 });
+    this.noise({ type: 'lowpass', freq: 900, dur: 0.04, gain: 0.12 });
+  }
+
+  slotWin() {
+    [0, 4, 7, 12].forEach((n, i) => this.tone({ type: 'triangle', freq: midi(72 + n), dur: 0.14, gain: 0.1, delay: i * 0.06 }));
+  }
+
+  slotLose() {
+    [0, -1, -2, -6].forEach((n, i) => this.tone({ type: 'sawtooth', freq: midi(60 + n), dur: 0.2, gain: 0.04, delay: i * 0.13 }));
+  }
+
+  sting() {
+    [0, 4, 7, 12, 16].forEach((n, i) => this.tone({ type: 'square', freq: midi(67 + n), dur: 0.1, gain: 0.05, delay: i * 0.05 }));
+  }
+
+  fireOn() {
+    this.noise({ freq: 400, to: 3000, q: 0.8, dur: 0.7, attack: 0.2, gain: 0.25 });
+    this.sting();
+  }
+
+  whistleUp() {
+    this.tone({ freq: 500, to: 1900, dur: 0.9, gain: 0.07 });
+  }
+
+  whistleDown() {
+    this.tone({ freq: 1900, to: 420, dur: 1.0, gain: 0.07 });
   }
 
   clear() {
@@ -192,22 +324,22 @@ export class Sound {
   }
 
   buzzer() {
-    this.tone({ type: 'sawtooth', freq: 196, dur: 0.75, gain: 0.07, attack: 0.02 });
-    this.tone({ type: 'square', freq: 199, dur: 0.75, gain: 0.05, attack: 0.02 });
+    this.tone({ type: 'sawtooth', freq: 196, dur: 0.7, gain: 0.06, attack: 0.02 });
+    this.tone({ type: 'square', freq: 199, dur: 0.7, gain: 0.04, attack: 0.02 });
   }
 
   cheer(level = 1) {
     const v = Math.min(1.3, level);
-    this.noise({ freq: 1100, q: 0.5, dur: 1.6 * v + 0.4, attack: 0.18, gain: 0.22 * v });
-    this.noise({ freq: 2400, q: 0.7, dur: 1.2 * v + 0.3, attack: 0.1, gain: 0.1 * v });
+    this.noise({ freq: 1100, q: 0.5, dur: 1.6 * v + 0.4, attack: 0.18, gain: 0.2 * v });
+    this.noise({ freq: 2400, q: 0.7, dur: 1.2 * v + 0.3, attack: 0.1, gain: 0.09 * v });
   }
 
   ooh(level = 1) {
-    this.noise({ freq: 520, to: 380, q: 3, dur: 0.9, attack: 0.15, gain: 0.3 * level });
-    this.noise({ freq: 900, to: 650, q: 4, dur: 0.8, attack: 0.15, gain: 0.12 * level });
+    this.noise({ freq: 520, to: 380, q: 3, dur: 0.9, attack: 0.15, gain: 0.28 * level });
+    this.noise({ freq: 900, to: 650, q: 4, dur: 0.8, attack: 0.15, gain: 0.11 * level });
   }
 
   groan(level = 1) {
-    this.noise({ freq: 420, to: 260, q: 2, dur: 0.9, attack: 0.2, gain: 0.18 * level });
+    this.noise({ freq: 420, to: 260, q: 2, dur: 0.9, attack: 0.2, gain: 0.16 * level });
   }
 }
