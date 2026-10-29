@@ -270,13 +270,23 @@ function buildClouds(group) {
   const mesh = new THREE.InstancedMesh(UNIT_BOX, flat('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.35 }), puffs.length);
   group.add(mesh);
   const m = new THREE.Matrix4();
-  const update = (dt) => {
+  // view: { camera, look, realDt }. A cloud nearer to the camera than the
+  // court (plus a margin for the far end of the court) could hide the game,
+  // so it shrinks away; clouds behind the court stay as scenery.
+  const update = (dt, view) => {
     let i = 0;
+    const cam = view?.camera.position;
+    const reach = cam ? cam.distanceTo(view.look) + 12 : 0;
+    const k = view ? Math.min(1, view.realDt * 5) : 1;
     for (const c of clouds) {
       c.x += c.speed * dt;
       if (c.x > 55) c.x = -55;
+      let want = 1;
+      if (cam && c.y > 0 && Math.hypot(c.x - cam.x, c.y - cam.y, c.z - cam.z) < reach) want = 0;
+      c.vis = c.vis === undefined ? want : c.vis + (want - c.vis) * k;
+      const s = c.vis;
       for (const p of c.parts) {
-        m.makeScale(p.sx, p.sy, p.sz);
+        m.makeScale(p.sx * s, p.sy * s, p.sz * s);
         m.setPosition(c.x + p.dx, c.y + p.dy, c.z + p.dz);
         mesh.setMatrixAt(i++, m);
       }
@@ -284,10 +294,9 @@ function buildClouds(group) {
     mesh.instanceMatrix.needsUpdate = true;
   };
   update(0);
+  update.clouds = clouds;
   return update;
 }
-
-// ------------------------------------------------------------------- hoop --
 
 function buildHoop() {
   const g = new THREE.Group();
@@ -550,10 +559,11 @@ export function buildCourt(scene, renderer) {
     setArcGlow(on) {
       glowTarget = on ? 1 : 0;
     },
-    update(t, dt) {
+    clouds: updateClouds.clouds,
+    update(t, dt, view) {
       hoop.update(dt);
       crowd.update(t, dt);
-      updateClouds(dt);
+      updateClouds(dt, view);
       const pulse = glowTarget * (0.45 + 0.35 * Math.sin(t * 7));
       arcGlow.material.opacity += (pulse - arcGlow.material.opacity) * damp(12, dt);
       arcGlow.visible = arcGlow.material.opacity > 0.01;

@@ -243,8 +243,8 @@ async function boot() {
     }
     const simDt = dt * ts;
     game.render(simDt);
-    court.update(now / 1000, simDt);
     rig.update(dt, game.cameraFocus(), now / 1000);
+    court.update(now / 1000, simDt, { camera, look: rig.look, realDt: dt });
     ui.update(game.paused ? 0 : dt, camera, game);
     renderer.render(scene, camera);
   }
