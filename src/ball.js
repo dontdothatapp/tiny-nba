@@ -23,6 +23,9 @@ export class Ball {
     this.mesh = new THREE.Mesh(UNIT_BOX, new THREE.MeshLambertMaterial({ map: ballTexture() }));
     this.mesh.scale.setScalar(SIZE);
     this.mesh.castShadow = true;
+    const outline = new THREE.Mesh(UNIT_BOX, new THREE.MeshBasicMaterial({ color: '#3b2618', side: THREE.BackSide }));
+    outline.scale.setScalar(1.2);
+    this.mesh.add(outline);
     this.pos = new THREE.Vector3(0, 1, 5);
     this.prev = new THREE.Vector3();
     this.vel = new THREE.Vector3();

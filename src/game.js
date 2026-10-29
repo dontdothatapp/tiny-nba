@@ -21,7 +21,8 @@ import {
 import { Player } from './player.js';
 import { Ball } from './ball.js';
 import { thinkAI } from './ai.js';
-import { evaluate, shuffledStrip, OUTCOMES } from './slots.js';
+import { scoreShot, needFor, stripCounts, shuffledStrip, aiReels } from './scoring.js';
+import { rollCharms, rollFruit } from './charms.js';
 
 const HOOP = COURT.hoop;
 const tmp = new THREE.Vector3();
@@ -41,8 +42,6 @@ const EVENTS = [
   { title: 'ZOOMIES', sub: 'Everybody runs faster', mods: { speed: 1.35 } },
 ];
 const EVENT_LENGTH = 3; // possessions
-
-const pairMatches = (a, b) => a !== 'bomb' && b !== 'bomb' && (a === b || a === 'flame' || b === 'flame');
 
 function buzz(ms) {
   try {
@@ -100,14 +99,20 @@ export class Game {
     this.event = null;
     this.nextEventAt = 3 + Math.floor(Math.random() * 2);
     const seedBase = Math.floor(Math.random() * 50);
+    this.round = 0;
     this.teams = [0, 1].map((t) => ({
       idx: t,
       score: 0,
       streak: 0,
       fire: 0,
+      heat: 0,
+      bells: 3,
+      charms: [],
+      slots: 5,
+      levels: { triple: 1, pair: 1, high: 1 },
       colors: PALETTE.teams[t],
       players: [],
-      stats: { fga: 0, fgm: 0, twoA: 0, twoM: 0, dunks: 0, blocks: 0, steals: 0, jinxes: 0 },
+      stats: { fga: 0, fgm: 0, twoA: 0, twoM: 0, dunks: 0, blocks: 0, steals: 0, jinxes: 0, best: 0 },
     }));
     this.players = [];
     for (const team of this.teams) {
@@ -130,7 +135,55 @@ export class Game {
     this.ui.setFire(0, false);
     this.ui.setFire(1, false);
     this.ui.setEvent(null);
-    this.setupCheck(demo ? (Math.random() < 0.5 ? 0 : 1) : 0);
+    this.ui.setHeat(0, 0);
+    this.ui.setHeat(1, 0);
+    // The menu's demo game plays with a couple of random charms for variety.
+    if (demo) for (const t of this.teams) for (const def of rollCharms(2)) t.charms.push({ def, state: {} });
+    this.ui.setCharms(0, this.teams[0].charms);
+    this.ui.setCharms(1, this.teams[1].charms);
+    this.ui.setBells(this.teams[0].bells);
+    this.setupCheck(demo ? (Math.random() < 0.5 ? 0 : 1) : 0, true);
+    if (!demo) this.openShop('draft');
+  }
+
+  // ---- timeouts: the charm shop -----------------------------------------
+
+  // The CPU grabs a charm (and sometimes a fruit) at every timeout.
+  cpuShop() {
+    const cpu = this.teams[1];
+    const picks = [];
+    if (cpu.charms.length < cpu.slots) {
+      const def = rollCharms(1, cpu.charms.map((c) => c.def.id))[0];
+      if (def) {
+        cpu.charms.push({ def, state: {} });
+        picks.push(def.name);
+      }
+    }
+    if (Math.random() < this.diff.cpuFruit) {
+      const fruit = rollFruit(1).find((f) => f.hand);
+      if (fruit) {
+        cpu.levels[fruit.hand]++;
+        picks.push(fruit.name);
+      }
+    }
+    this.ui.setCharms(1, cpu.charms);
+    return picks;
+  }
+
+  openShop(kind) {
+    if (kind === 'shop') {
+      this.round++;
+      // Allowance plus a little interest on what you saved.
+      const you = this.teams[0];
+      this.addBells(you, 2 + Math.min(3, Math.floor(you.bells / 5)));
+    }
+    const cpuPicks = this.cpuShop();
+    this.paused = true;
+    this.onShop?.(kind, cpuPicks, () => {
+      this.paused = false;
+      this.ui.setCharms(0, this.teams[0].charms);
+      this.ui.setBells(this.teams[0].bells);
+    });
   }
 
   diffFor(p) {
@@ -174,7 +227,12 @@ export class Game {
     const b = this.ball;
     // A shot in the air always heads for the hoop, which is framed anyway.
     if (b.state !== 'shot' && b.state !== 'dead' && b.pos.y < 6) pts.push(b.pos);
-    if (this.controlled) pts.push(this.controlled.pos);
+    if (this.controlled) {
+      const c = this.controlled;
+      pts.push(c.pos);
+      // Look a little ahead of where you're running.
+      pts.push({ x: c.pos.x + c.vel.x * 0.35, y: 0, z: c.pos.z + c.vel.z * 0.35 });
+    }
     if (b.holder && b.holder !== this.controlled) pts.push(b.holder.pos);
     return pts;
   }
@@ -208,7 +266,7 @@ export class Game {
     return layout;
   }
 
-  setupCheck(off) {
+  setupCheck(off, snap = false) {
     this.slot.close();
     this.offense = off;
     this.needsClear = false;
@@ -217,7 +275,8 @@ export class Game {
     this.layout = this.checkLayout(off);
     for (const p of this.players) {
       const s = this.layout.get(p);
-      p.pos.set(s.x, 0, s.z);
+      if (snap) p.pos.set(s.x, 0, s.z);
+      else p.hopTo(s.x, s.z);
       p.vel.set(0, 0, 0);
       p.y = 0;
       p.vy = 0;
@@ -239,7 +298,16 @@ export class Game {
 
     const name = this.teams[off].colors.name;
     const title = off === this.humanTeam ? 'YOUR BALL' : this.demo ? `${name} BALL` : 'CPU BALL';
-    if (this.updateEvents()) return;
+    const timeout = !this.demo && this.checks > 0 && (this.checks + 1) % 4 === 0;
+    if (this.updateEvents()) {
+      if (timeout) this.openShop('shop');
+      return;
+    }
+    if (timeout) {
+      this.openShop('shop');
+      this.say(title, 'Check', 900);
+      return;
+    }
     // The first check of a game doubles as the one-line tutorial.
     const first = !this.demo && !this.tipShown;
     if (first) this.tipShown = true;
@@ -288,6 +356,7 @@ export class Game {
     p.hasBall = true;
     p.brain.drive = null;
     if (silent) return;
+    p.squash = Math.max(p.squash, 0.45);
     if (p.team !== this.offense) {
       this.offense = p.team;
       this.needsClear = true;
@@ -346,7 +415,7 @@ export class Game {
     this.updateControl();
 
     for (const p of this.players) {
-      p.speedMult = (p.human ? 1 : this.diffFor(p).aiSpeed) * MODS.speed;
+      p.speedMult = (p.human ? 1 : this.diffFor(p).aiSpeed) * MODS.speed * this.teamMult(this.teams[p.team], 'speed');
       if (p.human && live) this.humanIntent(p, input);
       else if (p.human) {
         p.intent.x = p.intent.z = 0;
@@ -359,7 +428,7 @@ export class Game {
         if (p.pendingJump < 0) this.jump(p);
       }
       const a = p.action;
-      if (a?.type === 'shot' && a.aiSyms && !a.released && a.t >= a.aiRelease) this.resolveShot(p, a.aiSyms, { mini: true });
+      if (a?.type === 'shot' && a.aiResult && !a.released && a.t >= a.aiRelease) this.resolveShot(p, a.aiResult, { mini: true, syms: a.aiSyms });
       if (a?.type === 'dunk' && !a.slammed && a.t >= a.dur) this.slam(p);
     }
     for (const p of this.players) p.step(dt);
@@ -381,6 +450,7 @@ export class Game {
     const handler = b.state === 'held' ? b.holder : null;
     if (handler && handler.team !== p.team) p.faceTarget = Math.atan2(handler.pos.x - p.pos.x, handler.pos.z - p.pos.z);
     else if (p.hasBall) p.faceTarget = Math.atan2(HOOP.x - p.pos.x, HOOP.z - p.pos.z);
+    p.stance = !!handler && handler.team !== p.team && Math.hypot(handler.pos.x - p.pos.x, handler.pos.z - p.pos.z) < 3;
 
     if (this.slot.isOpen) {
       if (input.a.pressed) this.slot.press();
@@ -399,60 +469,62 @@ export class Game {
 
   // ---- shooting: the slot machine ---------------------------------------
 
-  stripCounts(p, d, contest) {
-    let c;
-    if (d < 4.5) c = { ball: 6, star: 2, bell: 2, bomb: 2 };
-    else if (d < COURT.arcR) c = { ball: 5, star: 2, bell: 2, bomb: 3 };
-    else if (d < 8.5) c = { ball: 4, star: 2, bell: 2, bomb: 3 };
-    else c = { ball: 3, star: 1, bell: 2, bomb: 5 };
-    // A hand in your face turns balls into bombs.
-    const moved = Math.min(Math.round(contest * 2), c.ball - 2);
-    c.ball -= moved;
-    c.bomb += moved;
-    if (MODS.hoop > 1) {
-      const k = Math.min(2, c.bomb);
-      c.bomb -= k;
-      c.ball += k;
-    }
-    if (this.teams[p.team].fire > 0) {
-      const k = Math.min(2, c.bomb);
-      c.bomb -= k;
-      c.flame = k + 1;
-      c.bell = Math.max(0, c.bell - 1);
-    }
-    return c;
+  teamMult(team, flag) {
+    return team.charms.reduce((a, c) => a * (c.def[flag] || 1), 1);
   }
 
-  aiSkill(p, d, contest) {
-    const fire = this.teams[p.team].fire > 0 ? 0.08 : 0;
-    const hoop = MODS.hoop > 1 ? 0.06 : 0;
-    return clamp(this.diffFor(p).aiReel - 0.035 * Math.max(0, d - 4) - 0.2 * contest + fire + hoop, 0.2, 0.95);
+  teamSum(team, flag) {
+    return team.charms.reduce((a, c) => a + (c.def[flag] || 0), 0);
   }
 
-  // Chance the CPU's reels come up three balls from here (for shot choice).
-  aiMakeChance(p) {
+  // Everything the scoring engine needs to know about a shot from here.
+  shotContext(p) {
+    const team = this.teams[p.team];
+    const other = this.teams[1 - p.team];
     const d = distToHoop(p.pos.x, p.pos.z);
+    const two = isBeyondArc(p.pos.x, p.pos.z);
     const contest = this.contest(p);
-    const c = this.stripCounts(p, d, contest);
-    const total = Object.values(c).reduce((a, n) => a + n, 0);
-    const skill = this.aiSkill(p, d, contest);
-    const pb = skill + (1 - skill) * (c.ball / total);
-    return pb ** 3;
+    return {
+      d,
+      two,
+      contest,
+      need: needFor({ d, two, contest, hoop: MODS.hoop, round: this.round }),
+      charms: team.charms,
+      levels: team.levels,
+      clock: this.shotClock,
+      behind: team.score < other.score,
+      streak: team.streak,
+      bells: team.bells,
+    };
   }
 
-  aiReels(p, d, contest, counts) {
-    const skill = this.aiSkill(p, d, contest);
-    const pool = shuffledStrip(counts);
-    let want = 'ball';
-    if (Math.random() < 0.1 && counts.star) want = 'star';
-    else if (Math.random() < 0.06 && counts.bell) want = 'bell';
-    return [0, 1, 2].map(() => (Math.random() < skill ? want : pick(pool)));
+  aiSkill(p) {
+    const fire = this.teams[p.team].fire > 0 ? 0.08 : 0;
+    return clamp(this.diffFor(p).aiReel + fire, 0.2, 0.95);
+  }
+
+  // How often the CPU's reels would beat the NEED from here (for shot choice).
+  aiMakeChance(p) {
+    const ctx = this.shotContext(p);
+    const counts = stripCounts(ctx.charms, { fire: this.teams[p.team].fire > 0 });
+    const skill = this.aiSkill(p);
+    let made = 0;
+    let bonus = 0;
+    for (let i = 0; i < 16; i++) {
+      const r = scoreShot(aiReels(skill, counts), ctx);
+      if (r.made) {
+        made++;
+        bonus += r.bonus;
+      }
+    }
+    return { p: made / 16, bonus: bonus / 16 };
   }
 
   jinxer(shooter) {
     const c = this.controlled;
     if (!c || this.humanTeam < 0 || c.team === shooter.team) return null;
-    return Math.hypot(c.pos.x - shooter.pos.x, c.pos.z - shooter.pos.z) <= SLOT.jinxRange ? c : null;
+    const range = SLOT.jinxRange + this.teamSum(this.teams[c.team], 'jinxRange');
+    return Math.hypot(c.pos.x - shooter.pos.x, c.pos.z - shooter.pos.z) <= range ? c : null;
   }
 
   startShot(p) {
@@ -465,61 +537,75 @@ export class Game {
       }
       return;
     }
-    const d = distToHoop(p.pos.x, p.pos.z);
-    if (d < PLAYER.dunkRange) {
+    if (distToHoop(p.pos.x, p.pos.z) < PLAYER.dunkRange) {
       this.startDunk(p);
       return;
     }
-    const contest = this.contest(p);
+    const ctx = this.shotContext(p);
     p.action = { type: 'shot', t: 0, released: false };
     p.vy = PLAYER.shotJumpV * MODS.jump;
     p.y = 0.01;
+    p.launch = 1;
     p.vel.multiplyScalar(0.25);
     p.facing = Math.atan2(HOOP.x - p.pos.x, HOOP.z - p.pos.z);
     this.audio.hop();
     this.scheduleContests(p, 2.6);
-    const counts = this.stripCounts(p, d, contest);
-    const two = isBeyondArc(p.pos.x, p.pos.z);
-
+    const team = this.teams[p.team];
+    const counts = stripCounts(team.charms, { fire: team.fire > 0 });
+    const score = (syms) => scoreShot(syms, ctx);
+    const onCharm = (c) => this.ui.charmTrigger(p.team, c);
     this.slotShooter = p;
     this.ui.hideBanner();
+
     if (p.human) {
       const strips = [0, 1, 2].map(() => shuffledStrip(counts));
-      const base = (6.5 + d * 0.45 + contest * 3.5) * this.diff.reelSpeed;
+      const base = (6.5 + ctx.d * 0.45 + ctx.contest * 3.5) * this.diff.reelSpeed * this.teamMult(team, 'reelSpeed');
       this.slot.open({
         mode: 'shoot',
-        title: two ? '2 POINTER' : '1 POINTER',
+        title: ctx.two ? '2 POINTER' : '1 POINTER',
+        need: ctx.need,
         hint: 'Stop the reels one by one',
         strips,
         speeds: [base, base * 1.08, base * 1.16],
-        slip: this.diff.slip,
-        onDone: (syms) => this.resolveShot(p, syms),
+        slip: this.diff.slip + this.teamSum(team, 'slip'),
+        score,
+        onCharm,
+        onDone: (syms, res) => this.resolveShot(p, res, { syms }),
       });
       return;
     }
-    const syms = this.aiReels(p, d, contest, counts);
+    const syms = aiReels(this.aiSkill(p), counts);
     const j = this.jinxer(p);
-    if (j && pairMatches(syms[0], syms[1])) {
-      // Your defender is close: you get to stop the CPU's last reel. The CPU
-      // loads that reel with a couple of extra copies of the symbol it needs.
-      const need = syms[0] === 'flame' ? syms[1] : syms[0];
-      const loaded = { ...counts, [need]: (counts[need] || 0) + 2 };
-      const strips = [shuffledStrip(counts), shuffledStrip(counts), shuffledStrip(loaded)];
-      const dist = Math.hypot(j.pos.x - p.pos.x, j.pos.z - p.pos.z);
-      this.slot.open({
-        mode: 'jinx',
-        title: 'JINX IT!',
-        hint: 'Stop on anything else',
-        strips,
-        speeds: [14, 14, (7.5 + dist * 2.4) * this.diff.reelSpeed],
-        preset: [syms[0], syms[1], null],
-        aiSlip: this.diffFor(p).aiSlip,
-        onDone: (res) => this.resolveShot(p, res, { jinxer: j }),
-      });
-      j.setExpression('shock', 1.5);
-      this.audio.babble('jinx it', 520);
-      return;
+    if (j) {
+      // Only open the jinx when the last reel can still change the result.
+      const kinds = Object.keys(counts).filter((k) => counts[k] > 0);
+      const results = new Set(kinds.map((k) => scoreShot([syms[0], syms[1], k], ctx).made));
+      if (results.size > 1) {
+        // The CPU loads its last reel with a couple of extra copies of what
+        // it needs.
+        const needSym = [syms[0], syms[1]].find((x) => x !== 'flame' && x !== 'leaf' && x !== 'bomb') || 'ball';
+        const loaded = { ...counts, [needSym]: (counts[needSym] || 0) + this.diffFor(p).jinxLoad };
+        const dist = Math.hypot(j.pos.x - p.pos.x, j.pos.z - p.pos.z);
+        const slow = this.teamMult(this.teams[j.team], 'jinxSlow');
+        this.slot.open({
+          mode: 'jinx',
+          title: 'JINX IT!',
+          need: ctx.need,
+          hint: 'Stop their last reel on a dud',
+          strips: [shuffledStrip(counts), shuffledStrip(counts), shuffledStrip(loaded)],
+          speeds: [14, 14, (7.5 + dist * 2.4) * this.diff.reelSpeed * slow],
+          preset: [syms[0], syms[1], null],
+          aiSlip: this.diffFor(p).aiSlip,
+          score,
+          onCharm,
+          onDone: (s2, res) => this.resolveShot(p, res, { jinxer: j, syms: s2 }),
+        });
+        j.setExpression('shock', 1.5);
+        this.audio.babble('jinx it', 520);
+        return;
+      }
     }
+    p.action.aiResult = scoreShot(syms, ctx);
     p.action.aiSyms = syms;
     p.action.aiRelease = 0.42;
   }
@@ -553,27 +639,35 @@ export class Game {
     }
   }
 
-  resolveShot(p, syms, { mini = false, jinxer = null } = {}) {
+  addBells(team, n, at = null) {
+    if (n <= 0) return;
+    team.bells += n;
+    if (team.idx !== this.humanTeam) return;
+    this.ui.setBells(team.bells);
+    if (at) this.ui.popup(`+${n}`, at, 'q-bell');
+    this.audio.coin();
+  }
+
+  resolveShot(p, res, { mini = false, jinxer = null, syms = null } = {}) {
     const a = p.action;
     if (!a || a.type !== 'shot' || a.released || !p.hasBall) return;
     a.released = true;
-    const outcome = evaluate(syms);
-    const info = OUTCOMES[outcome];
+    const team = this.teams[p.team];
     const d = distToHoop(p.pos.x, p.pos.z);
     const two = isBeyondArc(p.pos.x, p.pos.z);
-    const points = (two ? 2 : 1) + (info.bonus || 0);
+    const points = (two ? 2 : 1) + res.bonus;
     const f = p.forward();
     const from = new THREE.Vector3(p.pos.x + f.x * 0.08, p.y + HEIGHTS.release, p.pos.z + f.z * 0.08);
     const to = new THREE.Vector3(HOOP.x, HOOP.y, HOOP.z);
     let T = (0.52 + 0.1 * d) / Math.sqrt(MODS.gravity);
-    if (info.make) {
+    if (res.made) {
       to.x += rand(-0.04, 0.04);
       to.z += rand(-0.04, 0.04);
-      if (outcome === 'moonshot') {
+      if (res.special === 'moonshot') {
         T = 2.6 / Math.sqrt(MODS.gravity);
         this.audio.whistleUp();
       }
-    } else if (outcome === 'brick') {
+    } else if (res.special !== 'kaboom') {
       let ux = HOOP.x - from.x;
       let uz = HOOP.z - from.z;
       const ul = Math.hypot(ux, uz) || 1;
@@ -591,28 +685,38 @@ export class Game {
       to.y += 0.06;
     }
     const b = this.ball;
-    const team = this.teams[p.team];
     p.hasBall = false;
     p.cool.grab = 0.35;
     b.state = 'shot';
     b.launch(from, to, T);
-    b.rimOn = !info.make;
-    b.shot = { team: p.team, shooter: p, points, two, outcome, make: info.make, hitRim: false, dunk: false, scored: false, boomAt: outcome === 'boom' ? T * 0.42 : -1, whistled: false };
-    const trail = outcome === 'moonshot' ? '#fff3a0' : outcome === 'jackpot' ? '#ffd23f' : team.fire > 0 ? '#ff8a3d' : '#ffffff';
+    b.rimOn = !res.made;
+    const outcome = res.special || (res.made ? 'bucket' : 'brick');
+    const boom = res.special === 'kaboom' || res.special === 'fireworks';
+    b.shot = { team: p.team, shooter: p, points, two, outcome, make: res.made, power: res.power, need: res.need, hitRim: false, dunk: false, scored: false, boomAt: boom ? T * 0.42 : -1, whistled: false };
+    const trail = outcome === 'moonshot' ? '#fff3a0' : outcome === 'jackpot' ? '#ffd23f' : team.fire > 0 ? '#ff8a3d' : res.made && res.power >= res.need * 3 ? '#ff9ec7' : '#ffffff';
     b.setTrail(true, trail);
     team.stats.fga++;
     if (two) team.stats.twoA++;
-    if (team.fire > 0 && --team.fire === 0) this.fireOff(team);
-    if (!info.make) p.setExpression('sad', 1.4);
-
+    team.stats.best = Math.max(team.stats.best || 0, res.power);
     const head = tmp.set(p.pos.x, p.y + HEIGHTS.head, p.pos.z);
-    if (mini) this.ui.reelPopup(syms, head, info.label, info.make ? 'good' : 'bad');
+    this.addBells(team, res.bells, head);
+    if (team.fire > 0 && --team.fire === 0) this.fireOff(team);
+    if (!res.made) {
+      p.setExpression('sad', 1.4);
+      team.streak = 0;
+      team.heat = Math.max(0, team.heat - 15);
+      this.ui.setHeat(team.idx, team.heat);
+    }
+
+    if (mini) this.ui.reelPopup(syms || [], head, `${res.power} / ${res.need}`, res.made ? 'good' : 'bad');
     if (jinxer) {
-      if (info.make) {
+      if (res.made) {
         jinxer.setExpression('sad', 1.3);
       } else {
-        this.teams[jinxer.team].stats.jinxes++;
+        const jt = this.teams[jinxer.team];
+        jt.stats.jinxes++;
         jinxer.setExpression('happy', 1.6);
+        this.addBells(jt, 1, tmp.set(jinxer.pos.x, HEIGHTS.head, jinxer.pos.z));
         this.crowdReact(jinxer.team, 0.8);
         this.audio.babble('hehehe', 600);
         this.fx.sparkle(tmp.set(jinxer.pos.x, HEIGHTS.head, jinxer.pos.z), '#c9a7ff');
@@ -626,6 +730,16 @@ export class Game {
     const b = this.ball;
     const s = b.shot;
     this.fx.explosion(b.pos);
+    if (s.outcome === 'fireworks') {
+      // Fireworks: it blows up and still drops in.
+      s.boomAt = -1;
+      this.fx.confetti(b.pos, undefined, 0.8);
+      this.audio.boom();
+      this.rig.shake(0.4);
+      this.ui.flash('#ffe28a', 0.5);
+      this.ui.popup('FIREWORKS!', tmp.copy(b.pos).setY(b.pos.y + 0.6), 'q-hype');
+      return;
+    }
     this.audio.boom();
     this.rig.shake(0.6);
     this.rig.punch(0.6);
@@ -660,7 +774,8 @@ export class Game {
     const dist = Math.hypot(tx - p.pos.x, tz - p.pos.z);
     // Peak so the ball in hand ends up just above the rim.
     const peak = HOOP.y + 0.45 - HEIGHTS.slam;
-    p.action = { type: 'dunk', t: 0, dur: 0.34 + dist * 0.1, fx: p.pos.x, fz: p.pos.z, tx, tz, ux, uz, peak, slammed: false };
+    p.action = { type: 'dunk', t: 0, dur: 0.34 + dist * 0.1, fx: p.pos.x, fz: p.pos.z, tx, tz, ux, uz, peak, slammed: false, spinDunk: Math.random() < 0.35 };
+    p.launch = 1;
     p.facing = Math.atan2(-ux, -uz);
     p.faceTarget = p.facing;
     p.setExpression('shock', 0.8);
@@ -702,7 +817,7 @@ export class Game {
       b.state = 'shot';
       b.launch(b.pos.clone(), new THREE.Vector3(HOOP.x, HOOP.y - 0.1, HOOP.z), 0.13);
       b.rimOn = false;
-      b.shot = { team: p.team, shooter: p, points: 1, outcome: 'dunk', make: true, hitRim: false, dunk: true, scored: false, boomAt: -1 };
+      b.shot = { team: p.team, shooter: p, points: 1, outcome: 'dunk', make: true, power: 1, need: 1, hitRim: false, dunk: true, scored: false, boomAt: -1 };
       p.action = { type: 'hang', t: 0, dur: 0.45 };
       this.court.hoop.bend(1);
       this.rig.shake(0.45);
@@ -731,6 +846,7 @@ export class Game {
     if (p.airborne || (p.action && p.action.type !== 'reach')) return;
     p.vy = PLAYER.blockJumpV * MODS.jump;
     p.y = 0.01;
+    p.launch = 1;
     p.action = { type: 'block', t: 0 };
     p.vel.multiplyScalar(0.6);
     if (MODS.jump > 1) this.audio.boing();
@@ -751,7 +867,8 @@ export class Game {
       return;
     }
     p.facing = Math.atan2(dx, dz);
-    let chance = p.human ? 0.33 : this.diffFor(p).stealSkill;
+    const stealer = this.teams[p.team];
+    let chance = (p.human ? 0.33 : this.diffFor(p).stealSkill) + this.teamSum(stealer, 'stealBonus');
     if (h.action?.type === 'shot' || h.action?.type === 'dunk') chance = 0;
     if (h.action?.type === 'juke') chance *= 0.4;
     // Reaching for the ball's side of the body works better.
@@ -764,9 +881,10 @@ export class Game {
       b.holder = null;
       b.state = 'loose';
       b.vel.set((-dx / d) * 2 + rand(-1, 1), 2.4, (-dz / d) * 2 + rand(-1, 1));
-      this.teams[p.team].stats.steals++;
+      stealer.stats.steals++;
       p.setExpression('happy', 1);
       this.ui.popup('STEAL!', tmp.set(p.pos.x, HEIGHTS.head, p.pos.z), 'q-hype');
+      this.addBells(stealer, this.teamSum(stealer, 'stealBonus') > 0 ? 2 : 1, tmp.set(p.pos.x, HEIGHTS.head + 0.6, p.pos.z));
       this.fx.dust(b.pos, 0.8);
       this.hitstop(0.06);
       this.audio.steal();
@@ -901,7 +1019,7 @@ export class Game {
 
   setFire(team) {
     team.fire = 3;
-    team.streak = 0;
+    team.heat = 0;
     this.ui.setFire(team.idx, true);
     this.say(team.idx === this.humanTeam ? "YOU'RE ON FIRE" : `${team.colors.name} ON FIRE`, 'Flames are wild on the reels', 1500, 560);
     this.audio.fireOn();
@@ -1055,8 +1173,10 @@ export class Game {
     b.setTrail(false);
     this.court.hoop.swish(s.dunk ? 1.4 : 1);
 
-    let label = s.dunk ? 'SLAM!' : OUTCOMES[s.outcome]?.label || 'BUCKET!';
-    if (s.outcome === 'bucket' && !s.hitRim) label = s.points >= 2 ? 'SPLASH!' : 'SWISH!';
+    const LABELS = { moonshot: 'MOONSHOT!', jackpot: 'JACKPOT!', fireworks: 'FIREWORKS!' };
+    let label = s.dunk ? 'SLAM!' : LABELS[s.outcome] || 'BUCKET!';
+    if (s.outcome === 'bucket' && !s.hitRim) label = s.two ? 'SPLASH!' : 'SWISH!';
+    if (s.outcome === 'bucket' && s.power >= s.need * 3) label = 'OVERKILL!';
     // Below and in front of the rim so they never cover the score bug.
     this.ui.popup(label, tmp.set(HOOP.x, 2.2, HOOP.z + 1.2), 'q-hype');
     this.ui.popup(`+${s.points}`, tmp.set(HOOP.x, 1.1, HOOP.z + 1.9), `q-points t${s.team}`);
@@ -1079,8 +1199,17 @@ export class Game {
     if (other.fire > 0) this.fireOff(other);
     other.streak = 0;
     team.streak++;
+    for (const c of team.charms) c.def.onMake?.(c.state);
+    if (team.idx === this.humanTeam) this.ui.setCharms(team.idx, team.charms);
+    this.addBells(team, s.two ? 3 : 2);
+    // Heat: bigger overkills heat you up faster; three in a row usually does it.
+    const over = s.dunk ? 1.5 : s.power / s.need;
+    team.heat = Math.min(100, team.heat + clamp(20 + (over - 1) * 30, 20, 70));
+    other.heat = Math.max(0, other.heat - 20);
     if (s.outcome === 'jackpot') this.fx.bells(rim);
-    if ((s.outcome === 'jackpot' || team.streak >= 3) && team.fire === 0 && team.score < this.target) this.setFire(team);
+    if ((s.outcome === 'jackpot' || team.heat >= 100) && team.fire === 0 && team.score < this.target) this.setFire(team);
+    this.ui.setHeat(0, this.teams[0].heat);
+    this.ui.setHeat(1, this.teams[1].heat);
 
     this.phase = 'dead';
     this.phaseT = 0;
@@ -1146,13 +1275,19 @@ export class Game {
 
   // Per rendered frame: animation and particles (dt already time-scaled).
   render(dt) {
+    const b0 = this.ball;
     for (const p of this.players) {
+      p.lookAt = b0.holder === p ? null : b0.pos;
       p.animate(dt, this.time);
       if (p.landed > 2.5) this.fx.dust(p.pos, Math.min(1.5, p.landed / 5));
       p.landed = 0;
-      const sp = Math.hypot(p.vel.x, p.vel.z);
-      if (!p.airborne && sp > 4.6 && Math.random() < dt * 5) {
-        this.fx.emit({ pos: { x: p.pos.x, y: 0.08, z: p.pos.z }, count: 2, speed: 0.6, up: 0.8, gravity: 2, drag: 4, life: 0.4, size: 0.1, colors: ['#f3e2c7', '#ffffff'] });
+      if (p.footPlant) {
+        // A puff from the planted foot.
+        const f = p.forward();
+        const side = p.footPlant * 0.17;
+        const pos = { x: p.pos.x + f.z * side, y: 0.06, z: p.pos.z - f.x * side };
+        this.fx.emit({ pos, count: 3, speed: 0.7, up: 0.7, gravity: 2, drag: 4, life: 0.4, size: 0.1, colors: ['#f3e2c7', '#ffffff'] });
+        p.footPlant = 0;
       }
     }
     const b = this.ball;

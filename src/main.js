@@ -6,7 +6,9 @@ import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { CameraRig } from './camera.js';
 import { FX } from './fx.js';
-import { SlotMachine, iconURL } from './slots.js';
+import { SlotMachine } from './slots.js';
+import { iconURL } from './icons.js';
+import { Shop } from './shop.js';
 import { DIFFICULTY, MODES, HEIGHTS } from './config.js';
 
 const $ = (s) => document.querySelector(s);
@@ -58,6 +60,21 @@ async function boot() {
   const fx = new FX(scene);
   const slot = new SlotMachine($('#app'), audio);
   const game = new Game({ scene, court, ui, audio, rig, fx, slot });
+  const shop = new Shop(audio);
+  $('#shop-bell-ico').style.backgroundImage = `url(${iconURL('bell')})`;
+  // Timeouts: the game pauses itself and hands over to the shop.
+  game.onShop = (kind, cpuPicks, done) => {
+    show('shop');
+    shop.open({
+      game,
+      kind,
+      cpuPicks,
+      onClose: () => {
+        show('play');
+        done();
+      },
+    });
+  };
   const settings = loadSettings();
   document.querySelectorAll('.sym').forEach((el) => (el.style.backgroundImage = `url(${iconURL(el.dataset.sym)})`));
   let screen = 'menu';
@@ -135,7 +152,8 @@ async function boot() {
     $('#menu').hidden = name !== 'menu';
     $('#pause').hidden = name !== 'pause';
     $('#over').hidden = name !== 'over';
-    $('#hud').hidden = !(name === 'play' || name === 'pause' || name === 'over');
+    if (name !== 'shop') $('#shop').hidden = true;
+    $('#hud').hidden = !(name === 'play' || name === 'pause' || name === 'over' || name === 'shop');
     $('#controls').hidden = name !== 'play';
     input.enabled = name === 'play';
     rig.menu = name === 'menu';
@@ -154,10 +172,10 @@ async function boot() {
     document.activeElement?.blur?.();
     ui.clearPops();
     game.paused = false;
-    game.start({ mode: settings.mode, difficulty: settings.difficulty, target: settings.target, demo: false });
     show('play');
-    audio.setDucked(false);
     audio.whistle();
+    // May open the starter-charm pick, which takes over the screen.
+    game.start({ mode: settings.mode, difficulty: settings.difficulty, target: settings.target, demo: false });
   }
 
   function togglePause() {

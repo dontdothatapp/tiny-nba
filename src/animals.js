@@ -14,31 +14,34 @@ export const SPECIES = {
     furs: ['#f6a55a', '#b9b3c9', '#f3eee6', '#6a6675'],
     mouth: 'cat',
     parts: [
-      { size: [0.2, 0.22, 0.14], at: [-0.27, 0.47, 0.02], rotZ: 0.3, color: 'fur' },
-      { size: [0.2, 0.22, 0.14], at: [0.27, 0.47, 0.02], rotZ: -0.3, color: 'fur' },
-      { size: [0.1, 0.11, 0.02], at: [-0.27, 0.46, 0.09], rotZ: 0.3, color: PINK },
-      { size: [0.1, 0.11, 0.02], at: [0.27, 0.46, 0.09], rotZ: -0.3, color: PINK },
+      { size: [0.2, 0.22, 0.14], at: [-0.27, 0.47, 0.02], rotZ: 0.3, color: 'fur', ear: -1 },
+      { size: [0.2, 0.22, 0.14], at: [0.27, 0.47, 0.02], rotZ: -0.3, color: 'fur', ear: 1 },
+      { size: [0.1, 0.11, 0.02], at: [-0.27, 0.46, 0.09], rotZ: 0.3, color: PINK, ear: -1 },
+      { size: [0.1, 0.11, 0.02], at: [0.27, 0.46, 0.09], rotZ: -0.3, color: PINK, ear: 1 },
     ],
+    tail: [{ size: [0.09, 0.42, 0.09], at: [0, 0.18, -0.06], rotX: -0.55, color: 'fur' }],
   },
   bear: {
     furs: ['#b07a4f', '#d9a066', '#8b6a55'],
     mouth: 'none',
     parts: [
-      { size: [0.22, 0.2, 0.16], at: [-0.34, 0.42, -0.04], color: 'fur' },
-      { size: [0.22, 0.2, 0.16], at: [0.34, 0.42, -0.04], color: 'fur' },
+      { size: [0.22, 0.2, 0.16], at: [-0.34, 0.42, -0.04], color: 'fur', ear: -1 },
+      { size: [0.22, 0.2, 0.16], at: [0.34, 0.42, -0.04], color: 'fur', ear: 1 },
       { size: [0.34, 0.22, 0.1], at: [0, -0.15, 0.43], color: 'light' },
       { size: [0.14, 0.08, 0.04], at: [0, -0.09, 0.49], color: DARK },
     ],
+    tail: [{ size: [0.14, 0.14, 0.12], at: [0, 0.02, -0.04], color: 'fur' }],
   },
   rabbit: {
     furs: ['#f7f3ee', '#f1cfc2', '#dcc6ab'],
     mouth: 'rabbit',
     parts: [
-      { size: [0.14, 0.5, 0.12], at: [-0.18, 0.62, -0.05], rotZ: 0.08, color: 'fur' },
-      { size: [0.14, 0.5, 0.12], at: [0.18, 0.62, -0.05], rotZ: -0.08, color: 'fur' },
-      { size: [0.07, 0.36, 0.02], at: [-0.18, 0.62, 0.02], rotZ: 0.08, color: PINK },
-      { size: [0.07, 0.36, 0.02], at: [0.18, 0.62, 0.02], rotZ: -0.08, color: PINK },
+      { size: [0.14, 0.5, 0.12], at: [-0.18, 0.62, -0.05], rotZ: 0.08, color: 'fur', ear: -1 },
+      { size: [0.14, 0.5, 0.12], at: [0.18, 0.62, -0.05], rotZ: -0.08, color: 'fur', ear: 1 },
+      { size: [0.07, 0.36, 0.02], at: [-0.18, 0.62, 0.02], rotZ: 0.08, color: PINK, ear: -1 },
+      { size: [0.07, 0.36, 0.02], at: [0.18, 0.62, 0.02], rotZ: -0.08, color: PINK, ear: 1 },
     ],
+    tail: [{ size: [0.18, 0.18, 0.16], at: [0, 0.02, -0.06], color: '#ffffff' }],
   },
   frog: {
     furs: ['#8fd16a', '#6fc1a0', '#b4d86a'],
@@ -55,8 +58,9 @@ export const SPECIES = {
     mouth: 'none',
     parts: [
       { size: [0.36, 0.12, 0.22], at: [0, -0.12, 0.48], color: '#ff9f2e' },
-      { size: [0.08, 0.16, 0.08], at: [0, 0.45, 0], color: 'fur' },
+      { size: [0.08, 0.16, 0.08], at: [0, 0.45, 0], color: 'fur', ear: 1 },
     ],
+    tail: [{ size: [0.24, 0.06, 0.16], at: [0, 0.08, -0.06], rotX: -0.6, color: 'fur' }],
   },
   pig: {
     furs: ['#ffb7c5', '#f6c3b0'],
@@ -65,19 +69,21 @@ export const SPECIES = {
       { size: [0.3, 0.2, 0.1], at: [0, -0.12, 0.43], color: '#f58fa6' },
       { size: [0.05, 0.07, 0.02], at: [-0.06, -0.12, 0.485], color: '#b8566c' },
       { size: [0.05, 0.07, 0.02], at: [0.06, -0.12, 0.485], color: '#b8566c' },
-      { size: [0.22, 0.16, 0.1], at: [-0.3, 0.42, 0.05], rotZ: 0.5, color: 'fur' },
-      { size: [0.22, 0.16, 0.1], at: [0.3, 0.42, 0.05], rotZ: -0.5, color: 'fur' },
+      { size: [0.22, 0.16, 0.1], at: [-0.3, 0.42, 0.05], rotZ: 0.5, color: 'fur', ear: -1 },
+      { size: [0.22, 0.16, 0.1], at: [0.3, 0.42, 0.05], rotZ: -0.5, color: 'fur', ear: 1 },
     ],
+    tail: [{ size: [0.08, 0.08, 0.12], at: [0, 0.06, -0.05], color: '#f58fa6' }],
   },
   dog: {
     furs: ['#e2b07a', '#c98d5a', '#f3e2c7'],
     mouth: 'none',
     parts: [
-      { size: [0.14, 0.38, 0.26], at: [-0.5, 0.02, -0.02], color: 'dark' },
-      { size: [0.14, 0.38, 0.26], at: [0.5, 0.02, -0.02], color: 'dark' },
+      { size: [0.14, 0.38, 0.26], at: [-0.5, 0.02, -0.02], color: 'dark', ear: -1 },
+      { size: [0.14, 0.38, 0.26], at: [0.5, 0.02, -0.02], color: 'dark', ear: 1 },
       { size: [0.34, 0.22, 0.12], at: [0, -0.15, 0.44], color: 'light' },
       { size: [0.14, 0.08, 0.04], at: [0, -0.09, 0.51], color: DARK },
     ],
+    tail: [{ size: [0.1, 0.3, 0.1], at: [0, 0.12, -0.05], rotX: -0.7, color: 'fur' }],
   },
 };
 
@@ -126,6 +132,8 @@ export function faceTexture(species, expr = 'normal', fur = '#ffffff') {
       } else if (expr === 'sad') {
         rect(x0, 7, 2, 1, DARK);
         px(x0 + (x0 < 8 ? -1 : 2), 6, DARK);
+      } else if (expr === 'blink') {
+        rect(x0 - 1, 7, 4, 1, DARK);
       } else {
         rect(x0, 6, 2, 2, DARK);
         px(x0, 6, '#ffffff');

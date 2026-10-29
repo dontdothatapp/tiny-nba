@@ -80,7 +80,9 @@ export const DIFFICULTY = {
     label: 'Rookie',
     reelSpeed: 0.8, // your reels spin this much slower/faster
     slip: 2, // how many cells your reel may slide to land a match
-    aiReel: 0.74, // chance a CPU reel lands where it wants
+    aiReel: 0.4, // chance a CPU reel lands where it wants
+    cpuFruit: 0.15, // chance the CPU also buys fruit at a timeout
+    jinxLoad: 1, // extra copies of its symbol the CPU sneaks onto a jinx reel
     aiSlip: 0.15, // chance the CPU nudges your jinx reel back into a match
     aiSpeed: 0.82, // movement speed multiplier
     lag: 0.32, // defender reaction lag (s)
@@ -96,7 +98,9 @@ export const DIFFICULTY = {
     label: 'Pro',
     reelSpeed: 1,
     slip: 1,
-    aiReel: 0.82,
+    aiReel: 0.48,
+    cpuFruit: 0.35,
+    jinxLoad: 1,
     aiSlip: 0.45,
     aiSpeed: 0.9,
     lag: 0.22,
@@ -112,7 +116,9 @@ export const DIFFICULTY = {
     label: 'Legend',
     reelSpeed: 1.18,
     slip: 1,
-    aiReel: 0.88,
+    aiReel: 0.58,
+    cpuFruit: 0.6,
+    jinxLoad: 2,
     aiSlip: 0.65,
     aiSpeed: 0.97,
     lag: 0.14,

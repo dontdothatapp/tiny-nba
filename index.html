@@ -18,6 +18,9 @@
 <!-- app:start -->
 <div id="app">
   <canvas id="scene" aria-label="Basketball court on a floating island"></canvas>
+  <div id="tilt-top" class="tilt" aria-hidden="true"></div>
+  <div id="tilt-bottom" class="tilt" aria-hidden="true"></div>
+  <div id="vignette" aria-hidden="true"></div>
   <div id="world" aria-hidden="true"></div>
   <div id="flash" aria-hidden="true"></div>
 
@@ -25,12 +28,15 @@
     <span aria-hidden="true"></span>
     <div class="hud-center">
       <div class="bug">
-        <div class="side s0"><i class="chip"></i><span class="nm" id="name0">YOU</span><b class="sc" id="score0">0</b><i class="poss" id="poss0"></i></div>
+        <div class="side s0"><i class="chip"></i><span class="nm" id="name0">YOU</span><b class="sc" id="score0">0</b><i class="poss" id="poss0"></i><i class="heat" title="Heat: fill it to catch fire"><b></b></i></div>
         <div class="mid" title="Shot clock"><span class="clock" id="clock">12</span></div>
-        <div class="side s1"><i class="poss" id="poss1"></i><b class="sc" id="score1">0</b><span class="nm" id="name1">CPU</span><i class="chip"></i></div>
+        <div class="side s1"><i class="poss" id="poss1"></i><b class="sc" id="score1">0</b><span class="nm" id="name1">CPU</span><i class="chip"></i><i class="heat"><b></b></i></div>
       </div>
       <div class="sub"><span id="target">FIRST TO 11</span><span id="clear-tag" hidden>Take it back</span><span id="event-tag" hidden></span></div>
     </div>
+    <div class="charmbar you"><span class="bellbox"><i id="bells-ico" class="bell-ico"></i><b id="bells">3</b></span><div class="charms" id="charms0"></div></div>
+    <div class="charmbar cpu"><div class="charms" id="charms1"></div></div>
+    <p id="charm-tip" hidden></p>
     <button id="btn-pause" class="round" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg></button>
   </header>
 
@@ -75,18 +81,30 @@
           <dl>
             <dt>Move</dt><dd><span class="k">WASD or arrow keys</span><span class="t">Left thumb, anywhere</span></dd>
             <dt>Shoot</dt><dd><span class="k"><kbd>Space</kbd> spins three reels; press again to stop each one</span><span class="t">SHOOT spins three reels; tap to stop each one</span></dd>
-            <dt>Reels</dt><dd><span class="sym" data-sym="ball"></span>×3 bucket · <span class="sym" data-sym="star"></span>×3 moonshot, +1 point · <span class="sym" data-sym="bell"></span>×3 jackpot, you catch fire · two <span class="sym" data-sym="bomb"></span> and the ball explodes</dd>
-            <dt>Jinx</dt><dd>When the CPU shoots and you're right on them, you stop their last reel. Land anything that doesn't match.</dd>
+            <dt>Score</dt><dd>Your reels make a hand: a pair, a triple or a high roll. <span class="sym" data-sym="ball"></span> adds chips, <span class="sym" data-sym="star"></span> adds mult, <span class="sym" data-sym="bell"></span> pays bells, <span class="sym" data-sym="bomb"></span> halves mult. Chips × mult has to beat the shot's NEED.</dd>
+            <dt>Charms</dt><dd>Spend bells at timeouts on charms that bend the maths, and fruit that levels up your hands. The defence gets tougher every round.</dd>
+            <dt>Jinx</dt><dd>When the CPU shoots and you're right on them, you stop their last reel. Make it a dud.</dd>
             <dt>Dunk</dt><dd><span class="k">Near the rim, tap <kbd>Space</kbd>. No reels, but it can be blocked</span><span class="t">Near the rim, tap DUNK. No reels, but it can be blocked</span></dd>
             <dt>Moves</dt><dd><span class="k"><kbd>Shift</kbd> juke or steal · <kbd>E</kbd> pass (3 on 3)</span><span class="t">JUKE or STEAL · PASS (3 on 3)</span></dd>
           </dl>
-          <p class="rules">Inside the arc is 1 point, beyond it 2. 12-second shot clock. After a steal or a defensive rebound, take the ball back past the arc. Three buckets in a row and you're on fire: flames are wild on your reels. Every few possessions a court event kicks in.</p>
+          <p class="rules">Inside the arc is 1 point, beyond it 2. Triple stars are a moonshot (+1). Triple bells are a jackpot. Two bombs and the ball explodes. Big shots fill your heat bar; fill it and you're on fire, with wild flames on your reels. 12-second shot clock; after a steal or defensive rebound, take it back past the arc.</p>
         </details>
       </div>
       <div class="toggles">
         <button class="sound-toggle chipbtn" aria-pressed="true"><span>Sound on</span></button>
         <button class="music-toggle chipbtn" aria-pressed="true"><span>Music on</span></button>
       </div>
+    </div>
+  </section>
+
+  <section id="shop" class="screen" hidden>
+    <div class="card shop-card">
+      <div class="keeper"><img id="keeper-face" alt="Biscuit the shopkeeper"><p class="bubble" id="shop-say"></p></div>
+      <div class="shop-meta"><span id="shop-round"></span><span class="bellcount"><i class="bell-ico" id="shop-bell-ico"></i><b id="shop-bells">0</b></span></div>
+      <ul class="shop-list" id="shop-list"></ul>
+      <div class="shop-actions"><button id="shop-reroll" class="ghost">Reroll</button><button id="shop-done" class="primary">Play on</button></div>
+      <div class="shop-owned"><p class="lbl" id="shop-slots"></p><div class="owned" id="shop-owned"></div><p class="shop-tip" id="shop-tip"></p><p class="shop-levels" id="shop-levels"></p></div>
+      <p class="cpu-picks" id="shop-cpu"></p>
     </div>
   </section>
 

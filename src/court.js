@@ -29,6 +29,7 @@ function courtCanvas() {
   const keyPaint = hexToRgb('#8fcff0');
   const arcPaint = hexToRgb('#f6d9a8');
   const line = hexToRgb('#fff8e6');
+  const paw = hexToRgb('#ff9ec7');
   const { hoop, arcR, cornerX, arcCornerZ, halfW, depth, keyHalfW, keyDepth } = COURT;
   const s = 1 / PX;
   const ring = (x, z, cx, cz, R) => Math.abs(Math.hypot(x - cx, z - cz) - R) < s * 0.6;
@@ -51,6 +52,10 @@ function courtCanvas() {
         const inArc = z < arcCornerZ ? Math.abs(x) < cornerX : dh < arcR;
         if (inArc) col = mix(col, arcPaint, 0.35);
         if (Math.abs(x) < keyHalfW && z < keyDepth) col = mix(col, keyPaint, 0.82);
+        // A big paw print at the top of the key.
+        const pad = ((x / 0.44) ** 2 + ((z - 10.2) / 0.34) ** 2) < 1;
+        const toe = [[-0.44, 9.66], [-0.15, 9.48], [0.15, 9.48], [0.44, 9.66]].some(([tx, tz]) => Math.hypot(x - tx, z - tz) < 0.15);
+        if (pad || toe) col = mix(col, paw, 0.6);
         const lineHit =
           Math.abs(x) > halfW - s ||
           z < s ||
@@ -153,12 +158,26 @@ function buildIsland(group) {
       cells.set(`${i},${j}`, { i, j, h, depth });
     }
   }
+  // A little pond at the back edge that spills over as a waterfall.
+  const pond = { cells: [], falls: [] };
+  for (let i = 6; i <= 8; i++) {
+    let edge = Infinity;
+    for (const c of cells.values()) if (c.i === i) edge = Math.min(edge, c.j);
+    for (let j = edge; j <= edge + 2; j++) {
+      const c = cells.get(`${i},${j}`);
+      if (!c) continue;
+      c.h = 0;
+      c.pond = true;
+      pond.cells.push({ x: i, z: j });
+    }
+    pond.falls.push({ x: i, z: edge - 0.5 });
+  }
   const grass = [];
   const dirt = [];
   const clay = [];
   const depthAt = (i, j) => cells.get(`${i},${j}`)?.depth ?? 0;
   for (const c of cells.values()) {
-    for (let y = 0; y <= c.h; y++) (y === c.h ? grass : dirt).push({ x: c.i, y: y - 0.5, z: c.j });
+    if (!c.pond) for (let y = 0; y <= c.h; y++) (y === c.h ? grass : dirt).push({ x: c.i, y: y - 0.5, z: c.j });
     // Underside: only blocks you could ever see.
     for (let k = 1; k <= c.depth; k++) {
       const exposed =
@@ -176,7 +195,201 @@ function buildIsland(group) {
   group.add(instanced(UNIT_BOX, grassMats, grass));
   group.add(instanced(UNIT_BOX, lambert(BLOCK.dirt()), dirt));
   group.add(instanced(UNIT_BOX, lambert(BLOCK.clay()), clay, { receive: false }));
-  return { cells, top: (i, j) => cells.get(`${i},${j}`)?.h ?? -99 };
+  return { cells, pond, top: (i, j) => (cells.get(`${i},${j}`)?.pond ? -1 : cells.get(`${i},${j}`)?.h ?? -99) };
+}
+
+function waterTexture(foam) {
+  const t = pixelTexture(16, 16, ({ px }) => {
+    const r = rng(foam ? 61 : 60);
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        let c = ['#6cc3f0', '#7fcff5', '#62b8ea'][Math.floor(r() * 3)];
+        if (foam ? (x * 7 + y * 3) % 11 === 0 || r() < 0.08 : (y + Math.floor(x / 4)) % 6 === 0) c = '#e8f8ff';
+        px(x, y, c);
+      }
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+function buildWater(group, pond) {
+  const surface = waterTexture(false);
+  const fall = waterTexture(true);
+  fall.repeat.set(1, 10);
+  const mat = new THREE.MeshLambertMaterial({ map: surface, transparent: true, opacity: 0.9, emissive: '#2a6f9a', emissiveIntensity: 0.25 });
+  const pondMesh = instanced(UNIT_BOX, mat, pond.cells.map((c) => ({ x: c.x, y: -0.56, z: c.z, sy: 0.88 })));
+  group.add(pondMesh);
+  const fallMat = new THREE.MeshLambertMaterial({ map: fall, transparent: true, opacity: 0.88, emissive: '#2a6f9a', emissiveIntensity: 0.35, side: THREE.DoubleSide });
+  for (const f of pond.falls) {
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 16), fallMat);
+    plane.position.set(f.x, -8.1, f.z);
+    group.add(plane);
+  }
+  // Lily pads and foam bubbles where the water tips over.
+  const pads = pond.cells.filter((_, i) => i % 3 === 1).map((c) => ({ x: c.x + 0.15, y: -0.1, z: c.z - 0.1, sx: 0.42, sy: 0.04, sz: 0.42, ry: c.x }));
+  group.add(instanced(UNIT_BOX, flat('#5fbf5a'), pads));
+  const foam = new THREE.InstancedMesh(UNIT_BOX, flat('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.4 }), 24);
+  group.add(foam);
+  const bubbles = Array.from({ length: 24 }, (_, i) => ({ f: pond.falls[i % pond.falls.length], off: Math.random() * 2, dx: Math.random() - 0.5 }));
+  const m = new THREE.Matrix4();
+  return (t, dt) => {
+    surface.offset.x += dt * 0.08;
+    fall.offset.y += dt * 1.6;
+    bubbles.forEach((b, i) => {
+      const k = (t * 0.7 + b.off) % 2;
+      const s = 0.18 * (1 - k / 2);
+      m.makeScale(s, s, s);
+      m.setPosition(b.f.x + b.dx * 0.9, -0.1 - k * 2.2, b.f.z - 0.12 - k * 0.15);
+      foam.setMatrixAt(i, m);
+    });
+    foam.instanceMatrix.needsUpdate = true;
+  };
+}
+
+// Pennant bunting strung above the stands.
+function buildBunting(group) {
+  const strings = [
+    { a: [-7.4, 5.2, -2.8], b: [7.4, 5.2, -2.8] },
+    { a: [9.7, 5.0, -0.6], b: [9.7, 5.0, 11.6] },
+  ];
+  const colors = ['#ff9ec7', '#ffd23f', '#8fcff0', '#9be0a8', '#c9a7ff', '#ffa53b'];
+  const tri = new THREE.BufferGeometry();
+  tri.setAttribute('position', new THREE.Float32BufferAttribute([-0.22, 0, 0, 0.22, 0, 0, 0, -0.42, 0], 3));
+  tri.computeVertexNormals();
+  const flags = [];
+  const poles = [];
+  const ropeMat = new THREE.LineBasicMaterial({ color: '#6b4423' });
+  for (const st of strings) {
+    const n = Math.round(Math.hypot(st.b[0] - st.a[0], st.b[2] - st.a[2]) / 0.75);
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const k = i / n;
+      const p = new THREE.Vector3(st.a[0] + (st.b[0] - st.a[0]) * k, st.a[1] - Math.sin(k * Math.PI) * 0.8, st.a[2] + (st.b[2] - st.a[2]) * k);
+      pts.push(p);
+      if (i > 0 && i < n) flags.push({ p, yaw: Math.atan2(st.b[2] - st.a[2], st.b[0] - st.a[0]), color: colors[flags.length % colors.length], ph: i * 0.7 });
+    }
+    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), ropeMat));
+    for (const e of [st.a, st.b]) poles.push({ x: e[0], y: e[1] / 2, z: e[2], sx: 0.22, sy: e[1], sz: 0.22 });
+  }
+  group.add(instanced(UNIT_BOX, lambert(BLOCK.log()), poles, { cast: true }));
+  const mesh = new THREE.InstancedMesh(tri, new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide }), flags.length);
+  const col = new THREE.Color();
+  flags.forEach((f, i) => mesh.setColorAt(i, col.set(f.color)));
+  group.add(mesh);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const one = new THREE.Vector3(1, 1, 1);
+  return (t) => {
+    flags.forEach((f, i) => {
+      e.set(Math.sin(t * 2.2 + f.ph) * 0.35, -f.yaw, 0, 'YXZ');
+      q.setFromEuler(e);
+      m.compose(f.p, q, one);
+      mesh.setMatrixAt(i, m);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+}
+
+function freeGrass(island, r, tries = 400) {
+  for (let k = 0; k < tries; k++) {
+    const x = -16 + r() * 32;
+    const z = -10 + r() * 31;
+    const nearCourt = Math.abs(x) < 9 && z > -1.5 && z < 12.6;
+    const stands = (z < -2.5 && z > -6.8 && Math.abs(x) < 8) || (x > 9.6 && x < 13.6 && z > 0 && z < 11);
+    if (!nearCourt && !stands && island.top(Math.round(x), Math.round(z)) === 0) return { x, z };
+  }
+  return { x: 0, z: -9 };
+}
+
+function buildButterflies(group, island) {
+  const r = rng(77);
+  const colors = ['#ff9ec7', '#ffd23f', '#8fcff0', '#ffffff', '#c9a7ff', '#ffa53b', '#9be0a8'];
+  const flies = colors.map((color, i) => ({ ...freeGrass(island, r), color, ph: i * 1.3, rad: 0.8 + r() * 1.2, sp: 0.5 + r() * 0.5 }));
+  const wings = new THREE.InstancedMesh(UNIT_BOX, flat('#ffffff', { side: THREE.DoubleSide }), flies.length * 2);
+  const col = new THREE.Color();
+  flies.forEach((f, i) => {
+    wings.setColorAt(i * 2, col.set(f.color));
+    wings.setColorAt(i * 2 + 1, col.set(f.color));
+  });
+  group.add(wings);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const v = new THREE.Vector3();
+  const sc = new THREE.Vector3(0.2, 0.02, 0.15);
+  return (t) => {
+    flies.forEach((f, i) => {
+      const a = t * f.sp + f.ph;
+      v.set(f.x + Math.sin(a) * f.rad, 0.7 + Math.sin(a * 2.3) * 0.35, f.z + Math.cos(a * 1.4) * f.rad);
+      const heading = Math.atan2(Math.cos(a) * f.rad, -Math.sin(a * 1.4) * f.rad * 1.4);
+      const flap = 0.3 + Math.abs(Math.sin(t * 18 + f.ph)) * 1.0;
+      for (const side of [-1, 1]) {
+        e.set(0, heading, side * flap, 'YXZ');
+        q.setFromEuler(e);
+        const off = new THREE.Vector3(side * 0.1, 0, 0).applyQuaternion(q);
+        m.compose(off.add(v), q, sc);
+        wings.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), m);
+      }
+    });
+    wings.instanceMatrix.needsUpdate = true;
+  };
+}
+
+function buildMushrooms(group, island) {
+  const r = rng(88);
+  const capTex = pixelTexture(8, 8, ({ rect, px }) => {
+    rect(0, 0, 8, 8, '#ff5a5a');
+    for (const [x, y] of [[1, 1], [5, 2], [2, 5], [6, 6]]) {
+      px(x, y, '#ffffff');
+      px(x + 1, y, '#ffffff');
+    }
+  });
+  const stems = [];
+  const caps = [];
+  for (let k = 0; k < 12; k++) {
+    const { x, z } = freeGrass(island, r);
+    const s = 0.7 + r() * 0.6;
+    stems.push({ x, y: 0.1 * s, z, sx: 0.12 * s, sy: 0.2 * s, sz: 0.12 * s });
+    caps.push({ x, y: 0.24 * s, z, sx: 0.32 * s, sy: 0.12 * s, sz: 0.32 * s });
+  }
+  group.add(instanced(UNIT_BOX, flat('#fff3d6'), stems, { cast: true }));
+  group.add(instanced(UNIT_BOX, lambert(capTex), caps, { cast: true }));
+}
+
+// Little islands floating in the distance.
+function buildSkyIslands(group) {
+  const spots = [
+    [58, 7, -22, 1],
+    [40, 13, -52, 0.8],
+    [12, 4, -66, 1.1],
+    [72, -3, 12, 0.9],
+  ];
+  const side = lambert(BLOCK.grassSide());
+  const grassMats = [side, side, lambert(BLOCK.grassTop()), lambert(BLOCK.dirt()), side, side];
+  const islands = spots.map(([x, y, z, s], n) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.scale.setScalar(s);
+    const top = [];
+    const under = [];
+    const leaves = [];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) top.push({ x: i, y: -0.5, z: j });
+    for (let i = -1; i <= 0; i++) for (let j = -1; j <= 0; j++) under.push({ x: i + 0.5, y: -1.5, z: j + 0.5 });
+    under.push({ x: 0, y: -2.5, z: 0 });
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) leaves.push({ x: i * 0.8, y: 2.3, z: j * 0.8, sx: 0.8, sy: 0.8, sz: 0.8 });
+    leaves.push({ x: 0, y: 3.0, z: 0, sx: 0.8, sy: 0.8, sz: 0.8 });
+    g.add(instanced(UNIT_BOX, grassMats, top));
+    g.add(instanced(UNIT_BOX, lambert(BLOCK.dirt()), under));
+    g.add(instanced(UNIT_BOX, lambert(BLOCK.log()), [{ x: 0, y: 0.9, z: 0, sx: 0.4, sy: 1.8, sz: 0.4 }]));
+    g.add(instanced(UNIT_BOX, lambert(BLOCK.leaves()), leaves));
+    group.add(g);
+    return { g, y, ph: n * 1.7 };
+  });
+  return (t) => {
+    for (const i of islands) i.g.position.y = i.y + Math.sin(t * 0.4 + i.ph) * 0.6;
+  };
 }
 
 function buildTrees(group, island) {
@@ -439,6 +652,20 @@ function buildCrowd(group, seats) {
   const bodies = new THREE.InstancedMesh(UNIT_BOX, flat('#ffffff'), fans.length);
   bodies.castShadow = true;
   group.add(bodies);
+  // About a third of the fans wave a little heart sign.
+  const signers = fans.filter(() => r() < 0.33);
+  const heart = pixelTexture(12, 9, ({ rect, px }) => {
+    rect(0, 0, 12, 9, '#ffffff');
+    const rows = ['..XX..XX..', '.XXXXXXXX.', '.XXXXXXXX.', '..XXXXXX..', '...XXXX...', '....XX....'];
+    rows.forEach((row, y) => [...row].forEach((ch, x) => ch === 'X' && px(x + 1, y + 1, '#c8c8c8')));
+  });
+  const boards = new THREE.InstancedMesh(UNIT_BOX, lambert(heart), Math.max(1, signers.length));
+  const sticks = new THREE.InstancedMesh(UNIT_BOX, lambert(BLOCK.log()), Math.max(1, signers.length));
+  signers.forEach((f, i) => {
+    f.sign = i;
+    boards.setColorAt(i, new THREE.Color(['#ff9ec7', '#ffd23f', '#8fcff0', '#9be0a8', '#c9a7ff'][i % 5]));
+  });
+  group.add(boards, sticks);
   // One instanced mesh per species for heads, and per species/part for extras.
   const heads = {};
   const parts = {};
@@ -490,6 +717,14 @@ function buildCrowd(group, seats) {
       excite = Math.max(0, excite - dt * 0.45);
       const lift = (f) => Math.max(0, Math.sin(t * f.rate + f.phase)) * (0.03 + excite * 0.45 * f.hype);
       fans.forEach((f, i) => place(bodies, i, f, lift(f), 0, 0.35, 0, 0.6, 0.7, 0.42));
+      for (const f of signers) {
+        const l = lift(f) + Math.max(0, Math.sin(t * 3 + f.phase)) * 0.15;
+        const wave = Math.sin(t * 4 + f.phase) * (0.15 + excite * 0.2);
+        place(sticks, f.sign, f, l, 0.42, 1.55, 0.18, 0.06, 0.9, 0.06, wave);
+        place(boards, f.sign, f, l, 0.42 - Math.sin(wave) * 0.45, 2.05, 0.2, 0.75, 0.56, 0.05, wave);
+      }
+      sticks.instanceMatrix.needsUpdate = true;
+      boards.instanceMatrix.needsUpdate = true;
       for (const name in heads) {
         heads[name].list.forEach((f, i) => {
           const l = lift(f);
@@ -550,7 +785,16 @@ export function buildCourt(scene, renderer) {
   const crowd = buildStands(group);
   buildTrees(group, island);
   buildFlowers(group, island);
+  buildMushrooms(group, island);
   const updateClouds = buildClouds(group);
+  const updateWater = buildWater(group, island.pond);
+  const updateBunting = buildBunting(group);
+  const updateFlies = buildButterflies(group, island);
+  const updateSky = buildSkyIslands(group);
+  // A soft pink rim light from behind makes the characters pop.
+  const rim = new THREE.DirectionalLight('#ffe3f0', 0.7);
+  rim.position.set(14, 9, -14);
+  scene.add(rim);
 
   let glowTarget = 0;
   return {
@@ -564,6 +808,10 @@ export function buildCourt(scene, renderer) {
       hoop.update(dt);
       crowd.update(t, dt);
       updateClouds(dt, view);
+      updateWater(t, dt);
+      updateBunting(t);
+      updateFlies(t);
+      updateSky(t);
       const pulse = glowTarget * (0.45 + 0.35 * Math.sin(t * 7));
       arcGlow.material.opacity += (pulse - arcGlow.material.opacity) * damp(12, dt);
       arcGlow.visible = arcGlow.material.opacity > 0.01;

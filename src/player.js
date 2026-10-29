@@ -4,6 +4,10 @@ import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, partColor } from './animals.
 import { pixelTexture, drawNumber, UNIT_BOX } from './voxel.js';
 
 const SHOE = '#fff6e9';
+// Inverted-hull outlines: a slightly bigger box drawn inside-out behind each
+// part gives the characters a soft cartoon outline.
+const OUTLINE = new THREE.MeshBasicMaterial({ color: '#3b2618', side: THREE.BackSide });
+const LINE = 0.028;
 
 function jerseyTextures(colors, number) {
   const front = pixelTexture(16, 16, ({ rect, px }) => {
@@ -33,14 +37,24 @@ const angleDiff = (a, b) => {
   if (d < -Math.PI) d += Math.PI * 2;
   return d;
 };
+const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 
-function box(parent, w, h, d, mat, x = 0, y = 0, z = 0) {
+// A box (with outline) in its own group, so it can be rotated as one piece.
+function box(parent, w, h, d, mat, x = 0, y = 0, z = 0, { rotX = 0, rotZ = 0 } = {}) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.set(rotX, 0, rotZ);
   const m = new THREE.Mesh(UNIT_BOX, mat);
   m.scale.set(w, h, d);
-  m.position.set(x, y, z);
   m.castShadow = true;
-  parent.add(m);
-  return m;
+  g.add(m);
+  if (Math.min(w, h, d) > 0.05) {
+    const o = new THREE.Mesh(UNIT_BOX, OUTLINE);
+    o.scale.set(w + LINE * 2, h + LINE * 2, d + LINE * 2);
+    g.add(o);
+  }
+  parent.add(g);
+  return g;
 }
 
 export class Player {
@@ -53,6 +67,7 @@ export class Player {
     this.y = 0;
     this.vy = 0;
     this.facing = Math.PI;
+    this.prevFacing = Math.PI;
     this.faceTarget = null;
     this.intent = { x: 0, z: 0 };
     this.hasBall = false;
@@ -68,9 +83,19 @@ export class Player {
     this.pendingJump = -1;
     this.mark = null;
     this.squash = 0;
+    this.launch = 0;
     this.landed = 0; // impact speed of the last landing, read and cleared by the game
+    this.footPlant = 0; // set when a foot hits the floor, read and cleared by the game
+    this.stance = false; // set by the game while guarding the ball
+    this.lookAt = null; // where the head turns to look (usually the ball)
+    this.hop = null;
     this.expr = 'normal';
     this.exprT = 0;
+    this.blinkT = 1 + Math.random() * 3;
+    this.earT = 2 + Math.random() * 4;
+    this.earK = 0;
+    this.headYaw = 0;
+    this.lean = 0;
     this.build(colors, seed);
   }
 
@@ -109,14 +134,18 @@ export class Player {
     });
     box(body, 0.62, 0.27, 0.4, shorts, 0, 0.59, 0);
 
+    // Tail, hinged at the back of the shorts so it can wag.
+    this.tail = new THREE.Group();
+    this.tail.position.set(0, 0.6, -0.2);
+    body.add(this.tail);
+    for (const t of def.tail || []) box(this.tail, ...t.size, mat(partColor(t.color, fur)), ...t.at, { rotX: t.rotX || 0 });
+
     const torso = new THREE.Group();
     torso.position.y = 0.72;
     body.add(torso);
-    const chest = new THREE.Mesh(UNIT_BOX, torsoMats);
-    chest.scale.set(0.6, 0.58, 0.38);
-    chest.position.y = 0.29;
-    chest.castShadow = true;
-    torso.add(chest);
+    const chest = box(torso, 0.6, 0.58, 0.38, jersey, 0, 0.29, 0);
+    chest.children[0].material = torsoMats;
+    this.chest = chest;
 
     this.arms = [-1, 1].map((s) => {
       const pivot = new THREE.Group();
@@ -130,14 +159,12 @@ export class Player {
     const head = new THREE.Group();
     head.position.y = 0.58;
     torso.add(head);
-    const headBox = new THREE.Mesh(UNIT_BOX, headMats);
-    headBox.scale.set(HEAD.w, HEAD.h, HEAD.d);
-    headBox.position.y = HEAD.h / 2;
-    headBox.castShadow = true;
-    head.add(headBox);
+    const headBox = box(head, HEAD.w, HEAD.h, HEAD.d, furMat, 0, HEAD.h / 2, 0);
+    headBox.children[0].material = headMats;
+    this.ears = [];
     for (const part of def.parts) {
-      const m = box(head, ...part.size, mat(partColor(part.color, fur)), part.at[0], HEAD.h / 2 + part.at[1], part.at[2]);
-      if (part.rotZ) m.rotation.z = part.rotZ;
+      const g = box(head, ...part.size, mat(partColor(part.color, fur)), part.at[0], HEAD.h / 2 + part.at[1], part.at[2], { rotZ: part.rotZ || 0 });
+      if (part.ear) this.ears.push({ g, side: part.ear, rest: part.rotZ || 0 });
     }
 
     // Floor ring and a bobbing marker over the head mark the player you control.
@@ -150,10 +177,7 @@ export class Player {
     this.ring.position.y = 0.03;
     this.ring.visible = false;
     this.ring.renderOrder = 3;
-    this.marker = new THREE.Mesh(
-      new THREE.ConeGeometry(0.16, 0.26, 4),
-      new THREE.MeshBasicMaterial({ color: colors.ring }),
-    );
+    this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.26, 4), new THREE.MeshBasicMaterial({ color: colors.ring }));
     this.marker.rotation.x = Math.PI;
     this.marker.visible = false;
 
@@ -173,6 +197,10 @@ export class Player {
 
   setExpression(expr, dur = 1) {
     this.exprT = dur;
+    this.showFace(expr);
+  }
+
+  showFace(expr) {
     if (expr === this.expr) return;
     this.expr = expr;
     this.faceMat.map = faceTexture(this.species, expr, this.fur);
@@ -180,6 +208,16 @@ export class Player {
 
   forward() {
     return { x: Math.sin(this.facing), z: Math.cos(this.facing) };
+  }
+
+  // Hop over to a spot (used to line up for the check instead of teleporting).
+  hopTo(x, z) {
+    const d = Math.hypot(x - this.pos.x, z - this.pos.z);
+    if (d < 0.4) {
+      this.pos.set(x, 0, z);
+      return;
+    }
+    this.hop = { fx: this.pos.x, fz: this.pos.z, tx: x, tz: z, t: 0, dur: clamp(0.25 + d * 0.03, 0.3, 0.55) };
   }
 
   // World position of the ball while this player holds it.
@@ -223,6 +261,22 @@ export class Player {
     for (const k in this.cool) this.cool[k] = Math.max(0, this.cool[k] - dt);
     const a = this.action;
     if (a) a.t += dt;
+
+    if (this.hop) {
+      const h = this.hop;
+      h.t += dt;
+      const k = clamp(h.t / h.dur, 0, 1);
+      this.pos.x = h.fx + (h.tx - h.fx) * ease(k);
+      this.pos.z = h.fz + (h.tz - h.fz) * ease(k);
+      this.y = Math.sin(k * Math.PI) * 0.55;
+      this.vel.set(0, 0, 0);
+      if (k >= 1) {
+        this.hop = null;
+        this.y = 0;
+        this.squash = 0.5;
+      }
+      return;
+    }
 
     let max = (this.hasBall ? PLAYER.ballSpeed : PLAYER.speed) * this.speedMult;
     let control = 1;
@@ -313,25 +367,46 @@ export class Player {
     const a = this.action;
     const sp = Math.hypot(this.vel.x, this.vel.z);
     const k = clamp(sp / PLAYER.speed, 0, 1.2);
-    const grounded = !this.airborne && !(a && (a.type === 'dunk' || a.type === 'hang'));
-    if (grounded) this.runPhase += dt * (3 + sp * 2.1);
+    const grounded = !this.airborne && !(a && (a.type === 'dunk' || a.type === 'hang')) && !this.hop;
+    if (grounded) {
+      const prev = this.runPhase;
+      this.runPhase += dt * (3 + sp * 2.1);
+      if (k > 0.45 && Math.floor(this.runPhase / Math.PI) !== Math.floor(prev / Math.PI)) {
+        this.footPlant = Math.floor(this.runPhase / Math.PI) % 2 ? 1 : -1;
+      }
+    }
     const swing = grounded ? Math.sin(this.runPhase) * 0.9 * k : 0.25;
+    const stance = this.stance && !a && grounded;
 
-    let legL = swing;
-    let legR = -swing;
+    let legL = swing * (stance ? 0.5 : 1);
+    let legR = -swing * (stance ? 0.5 : 1);
+    let legLz = stance ? -0.3 : 0;
+    let legRz = stance ? 0.3 : 0;
     let armL = -swing * 0.8;
     let armR = swing * 0.8;
     let armLz = -0.12;
     let armRz = 0.12;
     let lean = 0.14 * k;
     let tilt = 0;
+    let bodyY = grounded ? Math.abs(Math.sin(this.runPhase)) * 0.12 * k : 0;
+    let bodyZ = 0;
+    let flip = 0;
+    let extraYaw = 0;
 
+    if (stance) {
+      armL = armR = -0.5;
+      armLz = -0.95;
+      armRz = 0.95;
+      lean = 0.22;
+      bodyY -= 0.07;
+    }
     if (this.hasBall && !a) {
       const d = -0.5 - Math.abs(Math.sin(this.dribblePhase)) * 0.5;
       if (this.dribbleSide > 0) armL = d;
       else armR = d;
     }
     if (a) {
+      const p = a.dur ? clamp(a.t / a.dur, 0, 1) : 0;
       switch (a.type) {
         case 'shot':
         case 'dunk':
@@ -342,6 +417,7 @@ export class Player {
           if (a.released) armL = armR = -2.4;
           legL = 0.35;
           legR = -0.15;
+          if (a.type === 'dunk' && a.spinDunk) extraYaw = ease(clamp(a.t / a.dur, 0, 1)) * Math.PI * 2;
           break;
         case 'hang':
           armL = armR = -3.1;
@@ -358,25 +434,53 @@ export class Player {
           legR = 0.25;
           break;
         case 'steal':
-        case 'reach': {
+        case 'reach':
           armR = armL = a.type === 'steal' ? -1.7 : -1.2;
           lean = 0.45;
           break;
+        case 'stumble': {
+          // Ankles broken: down on the bum, legs in the air, then back up.
+          const down = p < 0.6 ? Math.min(1, p / 0.18) : 1 - (p - 0.6) / 0.4;
+          bodyY = -0.34 * down;
+          lean = -0.65 * down;
+          legL = legR = -1.25 * down;
+          legLz = -0.2 * down;
+          legRz = 0.2 * down;
+          armL = -2.2 + Math.sin(t * 28) * 0.5;
+          armR = -2.2 - Math.sin(t * 28) * 0.5;
+          armLz = -0.6;
+          armRz = 0.6;
+          break;
         }
-        case 'stumble':
-          tilt = Math.sin(a.t * 22) * 0.35;
-          lean = -0.3;
-          armL = -1.4;
-          armR = -1.0;
-          armLz = -0.8;
-          armRz = 0.8;
+        case 'celebrate': {
+          const style = a.style || 'cheer';
+          if (style === 'spin') {
+            extraYaw = ease(p) * Math.PI * 2;
+            bodyY = Math.sin(p * Math.PI) * 0.5;
+            armL = armR = -2.9;
+            armLz = -0.5;
+            armRz = 0.5;
+          } else if (style === 'flip') {
+            flip = ease(p) * Math.PI * 2;
+            bodyY = Math.sin(p * Math.PI) * 0.6;
+            armL = armR = -2.6;
+            legL = legR = 0.6;
+          } else if (style === 'dance') {
+            armL = -2.6 + Math.sin(t * 12) * 0.7;
+            armR = -0.4 - Math.sin(t * 12) * 0.7;
+            tilt = Math.sin(t * 6) * 0.2;
+            bodyY = Math.abs(Math.sin(t * 12)) * 0.12;
+            legL = Math.sin(t * 12) * 0.4;
+            legR = -legL;
+          } else {
+            armL = -2.8 + Math.sin(t * 16) * 0.3;
+            armR = -2.8 - Math.sin(t * 16) * 0.3;
+            armLz = -0.4;
+            armRz = 0.4;
+            bodyY = Math.abs(Math.sin(t * 9)) * 0.2;
+          }
           break;
-        case 'celebrate':
-          armL = -2.9 + Math.sin(t * 16) * 0.3;
-          armR = -2.9 - Math.sin(t * 16) * 0.3;
-          armLz = -0.4;
-          armRz = 0.4;
-          break;
+        }
         case 'hold':
           armL = armR = -1.0;
           armLz = 0.3;
@@ -386,15 +490,23 @@ export class Player {
           break;
       }
     }
-    if (!grounded && a?.type !== 'hang' && a?.type !== 'block' && a?.type !== 'shot' && a?.type !== 'dunk') {
+    if (!grounded && !a) {
       legL = 0.5;
       legR = -0.25;
     }
+
+    // Lean into turns while running.
+    const turn = dt > 0 ? angleDiff(this.prevFacing, this.facing) / dt : 0;
+    this.prevFacing = this.facing;
+    this.lean += (clamp(-turn * 0.05 * k, -0.3, 0.3) - this.lean) * damp(10, dt);
+    tilt += this.lean;
 
     const s = damp(22, dt);
     const L = this.legs;
     L[0].rotation.x += (legL - L[0].rotation.x) * s;
     L[1].rotation.x += (legR - L[1].rotation.x) * s;
+    L[0].rotation.z += (legLz - L[0].rotation.z) * s;
+    L[1].rotation.z += (legRz - L[1].rotation.z) * s;
     const A = this.arms;
     A[0].rotation.x += (armL - A[0].rotation.x) * s;
     A[1].rotation.x += (armR - A[1].rotation.x) * s;
@@ -402,27 +514,71 @@ export class Player {
     A[1].rotation.z += (armRz - A[1].rotation.z) * s;
     this.torso.rotation.x += (lean - this.torso.rotation.x) * s;
     this.body.rotation.z += (tilt - this.body.rotation.z) * s;
-    this.body.position.y = grounded ? Math.abs(Math.sin(this.runPhase)) * 0.08 * k : 0;
+    // A flip pivots around the hips, not the feet.
+    this.body.rotation.x = -flip;
+    const hip = 0.9;
+    this.body.position.set(0, bodyY + hip - hip * Math.cos(flip), hip * Math.sin(flip) + bodyZ);
 
-    // Squash on landing, stretch while rising.
+    // Breathing, a wagging tail, twitching ears.
+    const happy = this.expr === 'happy' || a?.type === 'celebrate';
+    this.chest.scale.y = 1 + Math.sin(t * 2.4 + this.slot) * 0.025;
+    this.tail.rotation.y = Math.sin(t * (happy ? 22 : 7 + k * 6)) * (happy ? 0.6 : 0.3);
+    this.tail.rotation.x = -k * 0.3;
+    this.earT -= dt;
+    if (this.earT <= 0) {
+      this.earT = 2 + Math.random() * 5;
+      this.earK = 1;
+    }
+    this.earK = Math.max(0, this.earK - dt * 4);
+    const twitch = Math.sin(this.earK * Math.PI * 2) * 0.35;
+    for (const e of this.ears) {
+      e.g.rotation.z = e.rest + e.side * twitch;
+      e.g.rotation.x = this.species === 'rabbit' ? -k * 0.5 : 0;
+    }
+
+    // Look at the ball (within reason).
+    let yaw = 0;
+    if (this.lookAt && !(a && (a.type === 'shot' || a.type === 'dunk' || a.type === 'hang'))) {
+      const want = Math.atan2(this.lookAt.x - this.pos.x, this.lookAt.z - this.pos.z);
+      yaw = clamp(angleDiff(this.facing, want), -0.75, 0.75);
+    }
+    this.headYaw += (yaw - this.headYaw) * damp(8, dt);
+    this.head.rotation.y = this.headYaw;
+    this.head.rotation.z = stance ? 0 : Math.sin(t * 1.3 + this.slot * 2) * 0.04;
+
+    // Squash on take-off and landing, stretch while rising.
+    if (this.launch) {
+      this.squash = Math.max(this.squash, 0.55);
+      this.launch = 0;
+    }
     this.squash = Math.max(0, this.squash - dt * 5);
-    const stretch = !grounded ? clamp(this.vy / 7, -0.08, 0.14) : 0;
+    const stretch = !grounded && !this.hop ? clamp(this.vy / 7, -0.08, 0.14) : 0;
     const sq = Math.sin(this.squash * Math.PI) * 0.28 + this.squash * 0.06;
     const sy = 1 - sq + stretch;
     const sxz = 1 + sq * 0.6 - stretch * 0.5;
     this.root.scale.set(BODY * sxz, BODY * sy, BODY * sxz);
     this.head.scale.setScalar(MODS.heads);
 
+    // Faces: expressions time out, and everyone blinks now and then.
     if (this.exprT > 0) {
       this.exprT -= dt;
-      if (this.exprT <= 0) this.setExpression('normal', 0);
+      if (this.exprT <= 0) this.showFace('normal');
+    } else {
+      this.blinkT -= dt;
+      if (this.blinkT <= 0) {
+        this.showFace('blink');
+        if (this.blinkT < -0.11) {
+          this.showFace('normal');
+          this.blinkT = 1.5 + Math.random() * 3.5;
+        }
+      }
     }
 
     if (a && a.type === 'juke') this.spin = (a.t / a.dur) * Math.PI * 2 * (a.spinDir || 1);
     else this.spin += (0 - this.spin) * damp(20, dt);
 
     this.root.position.set(this.pos.x, this.y, this.pos.z);
-    this.root.rotation.y = this.facing + (a && a.type === 'juke' && a.spinMove ? this.spin : 0);
+    this.root.rotation.y = this.facing + extraYaw + (a && a.type === 'juke' && a.spinMove ? this.spin : 0);
     this.ring.position.x = this.pos.x;
     this.ring.position.z = this.pos.z;
     this.ring.scale.setScalar(1 + Math.sin(t * 6) * 0.06);
@@ -431,4 +587,3 @@ export class Player {
     this.marker.rotation.y = t * 2;
   }
 }
-

@@ -42,6 +42,7 @@ export function thinkAI(game, p, dt) {
   const b = game.ball;
   const br = p.brain;
   p.faceTarget = null;
+  p.stance = false;
 
   if (game.phase === 'check') {
     p.intent.x = 0;
@@ -54,7 +55,7 @@ export function thinkAI(game, p, dt) {
     const s = game.layout.get(p);
     if (br.celebrate > 0) {
       br.celebrate = 0;
-      if (!p.action) p.action = { type: 'celebrate', t: 0, dur: 1.0 };
+      if (!p.action) p.action = { type: 'celebrate', t: 0, dur: 1.1, style: ['cheer', 'spin', 'flip', 'dance'][Math.floor(Math.random() * 4)] };
     }
     if (s && game.phase === 'dead' && game.phaseT > 0.5) seek(p, s.x, s.z, 1.2, 0.75);
     else {
@@ -62,7 +63,7 @@ export function thinkAI(game, p, dt) {
       p.intent.z = 0;
     }
     if (game.phase === 'over' && game.winner === p.team && !p.action && Math.random() < dt * 1.5) {
-      p.action = { type: 'celebrate', t: 0, dur: 1.0 };
+      p.action = { type: 'celebrate', t: 0, dur: 1.1, style: Math.random() < 0.5 ? 'dance' : 'spin' };
     }
     p.faceTarget = angleTo(p, HOOP.x, HOOP.z);
     return;
@@ -158,7 +159,8 @@ function expectedPoints(game, p) {
   const d = distToHoop(p.pos.x, p.pos.z);
   if (d < PLAYER.dunkRange) return 0.94 - 0.45 * game.contest(p);
   const pts = isBeyondArc(p.pos.x, p.pos.z) ? 2 : 1;
-  return game.aiMakeChance(p) * pts;
+  const m = game.aiMakeChance(p);
+  return m.p * pts + m.bonus;
 }
 
 function driveTarget(p, def) {
@@ -241,6 +243,7 @@ function defend(game, p, dt) {
     }
   }
   seek(p, tx, tz, 0.45);
+  p.stance = onBall && dist(p, m) < 3;
   const look = handler || m;
   p.faceTarget = angleTo(p, look.pos.x, look.pos.z);
 

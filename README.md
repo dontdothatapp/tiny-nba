@@ -19,21 +19,34 @@ Any static host works as-is, GitHub Pages included ("Deploy from a branch", root
 
 ## How it plays
 
-**Shooting is a slot machine.** Press shoot and your player jumps, time slows right down, and three reels spin over their head. Press shoot again to stop each reel:
+**Shooting is a slot machine, with Balatro-style maths.** Press shoot and your player jumps, time slows right down, and three reels spin over their head. Press shoot again to stop each reel. Every shot shows what it **NEEDS**: more for longer shots, more again with a defender in your face, and a little more every round.
 
-| Reels | Result |
+Your three symbols make a hand, and the hand plus each symbol add up to **chips × mult**. Beat the NEED and it goes in.
+
+| Hand | Chips | Mult |
+|---|---|---|
+| Triple | 20 | 4 |
+| Pair | 10 | 2 |
+| High roll | 5 | 1 |
+
+| Symbol | Effect |
 |---|---|
-| 3 × ball | Bucket |
-| 3 × star | Moonshot: the ball goes up into the sky and comes down through the net for an extra point |
-| 3 × bell | Jackpot: it counts, and your team catches fire |
-| 2 × bomb | Kaboom: the ball explodes in mid-air and drops loose |
-| anything else | Brick |
+| Ball | +12 chips |
+| Star | +2 mult |
+| Bell | +4 chips, and you earn a bell |
+| Bomb | Halves mult; two bombs and the ball explodes |
+| Flame (on fire only) | Wild, +10 chips, ×1.5 mult |
+| Leaf (Clover Patch) | Wild, +6 chips, +1 mult |
 
-Longer shots spin faster and carry fewer balls. A defender in your face turns balls into bombs. On Rookie your reel can slide up to two cells to land a match, on Pro one; on Legend it slides one cell, but the reels spin faster.
+Three stars is a **moonshot** (it always goes in, +1 point). Three bells is a **jackpot** (it always goes in and you catch fire). On Rookie your reel can slide up to two cells to land a match, on Pro and Legend one.
 
-**Jinx.** When the CPU shoots and you're right on top of the shooter, you get to stop their last reel. If their first two reels match, land on anything else and the shot misses.
+**Charms and the timeout shop.** You start each game by picking a free charm, and every few possessions there's a timeout where Biscuit the bear sells charms and fruit for bells. You hold up to five charms (a coconut adds a slot). Charms bend the maths: Ball Hog makes balls worth more chips, Golden Hoop multiplies everything by 1.5, Snowball grows every time you score, Fireworks turns bombs into mult and lets kabooms go in, Showboat gives a bonus point for big overkills, and so on (22 in all). Fruit levels up a hand. You can reroll the shop or sell charms back. The CPU picks charms too, and the defence gets 10% tougher every round.
 
-**On fire.** Three buckets in a row (or a jackpot) and you're on fire: flames show up on your reels as wild symbols for your next three shots, or until the other team scores.
+**Bells** come from bell symbols, every basket, steals and jinxes, plus an allowance and a little interest at each timeout.
+
+**Jinx.** When the CPU shoots and you're right on top of the shooter, and their last reel could still swing it, you get to stop that reel. Land a dud and the shot misses.
+
+**Heat and fire.** Every basket fills your heat bar (big overkills fill it faster). Fill it and you're on fire: flames show up on your reels as wild symbols for your next three shots, or until the other team scores.
 
 **Court events.** Every few possessions something odd happens for three possessions: moon gravity, big heads, a mega hoop, a bouncy court, or everybody gets the zoomies.
 
@@ -60,12 +73,14 @@ Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass. Movement is 
 | File | What's in it |
 |---|---|
 | `src/config.js` | Court dimensions, body heights, difficulty levels, slot tuning, and `MODS` (the numbers court events change). Start here to tune the feel. |
-| `src/game.js` | Rules and flow: possessions, slot shots and jinxes, dunks, blocks, steals, jukes, passes, scoring, fire streaks, court events, hit-stop and slow motion. |
-| `src/slots.js` | The slot machine: reels, skill-stop with slip, pixel icons, outcome rules. |
+| `src/game.js` | Rules and flow: possessions, slot shots and jinxes, dunks, blocks, steals, jukes, passes, scoring, bells and heat, timeouts, court events, hit-stop and slow motion. |
+| `src/scoring.js` | The shot maths: hands, symbols, chips × mult, NEED targets, CPU reel stops. Pure functions, no DOM. |
+| `src/charms.js` | Every charm and fruit, as data plus small hooks into the scoring. Add a charm here. |
+| `src/slots.js`, `src/shop.js` | The slot machine (reels, skill-stop with slip, the count-up) and the timeout shop. |
 | `src/ai.js` | CPU brains: shot choice by expected points (using the same reel odds), drives, help defence, rebounding, spacing. |
-| `src/player.js`, `src/animals.js` | Blocky animal players, faces and expressions, procedural animation with squash and stretch. |
-| `src/court.js`, `src/voxel.js` | The floating island, pixel-plank court, hoop, bleachers and crowd, trees and clouds; the pixel-texture helpers they use. |
+| `src/player.js`, `src/animals.js` | Blocky animal players with outlines, tails, blinking faces and expressions; procedural animation (gait, stance, celebrations, squash and stretch). |
+| `src/court.js`, `src/voxel.js` | The floating island, pixel-plank court, hoop, bleachers and crowd, pond and waterfall, bunting, butterflies, trees, clouds and sky islands; the pixel-texture helpers they use. |
 | `src/ball.js`, `src/fx.js` | Cube-ball physics (rim, board, net, floor) and the voxel particle effects. |
 | `src/camera.js` | Diorama camera that frames the hoop, the ball and your player, with zoom punches and shake. |
 | `src/input.js` | Keyboard, touch joystick/buttons and gamepad. |
-| `src/ui.js`, `src/audio.js` | HUD and popups; synthesized sound effects, animal babble and the music loop. |
+| `src/ui.js`, `src/audio.js`, `src/icons.js` | HUD, charm bar and popups; synthesized sound effects, animal babble and the music loop; the 12×12 pixel icons. |

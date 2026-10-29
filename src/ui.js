@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PLAYER, distToHoop } from './config.js';
-import { iconURL } from './slots.js';
+import { iconURL } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
 const v = new THREE.Vector3();
@@ -22,6 +22,12 @@ export class UI {
     this.eventTag = $('#event-tag');
     this.btn = { a: $('#btn-a'), b: $('#btn-b'), c: $('#btn-c') };
     this.hint = $('#keys-hint');
+    this.charmRows = [$('#charms0'), $('#charms1')];
+    this.bellsEl = $('#bells');
+    this.heatEls = [$('.s0 .heat b'), $('.s1 .heat b')];
+    this.tipEl = $('#charm-tip');
+    this.tipTimer = 0;
+    $('#bells-ico').style.backgroundImage = `url(${iconURL('bell')})`;
     this.pops = [];
     this.bannerTimer = 0;
     this.lastClock = null;
@@ -76,6 +82,49 @@ export class UI {
 
   setFire(team, on) {
     this.sideEls[team].classList.toggle('fire', on);
+  }
+
+  setCharms(team, charms) {
+    const row = this.charmRows[team];
+    row.innerHTML = '';
+    for (const c of charms) {
+      const el = document.createElement('button');
+      el.className = `charm-tile r-${c.def.rarity}`;
+      el.style.backgroundImage = `url(${iconURL(c.def.icon)})`;
+      el.setAttribute('aria-label', `${c.def.name}: ${c.def.text}`);
+      el.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        const status = c.def.status ? ` (${c.def.status(c.state)})` : '';
+        this.tipEl.innerHTML = `<b>${c.def.name}</b>${status}<br>${c.def.text}`;
+        this.tipEl.hidden = false;
+        this.tipTimer = 2.6;
+      });
+      row.appendChild(el);
+      c.el = el;
+    }
+  }
+
+  // A charm just did something during the count: make it wiggle.
+  charmTrigger(team, charm) {
+    const el = charm.el;
+    if (!el || !el.isConnected) return;
+    el.classList.remove('wiggle');
+    void el.offsetWidth;
+    el.classList.add('wiggle');
+  }
+
+  setBells(n) {
+    if (this.bellsEl.textContent !== String(n)) {
+      this.bellsEl.textContent = n;
+      const box = this.bellsEl.parentElement;
+      box.classList.remove('bump');
+      void box.offsetWidth;
+      box.classList.add('bump');
+    }
+  }
+
+  setHeat(team, v) {
+    this.heatEls[team].style.width = `${Math.max(0, Math.min(100, v))}%`;
   }
 
   setEvent(title, left) {
@@ -156,6 +205,10 @@ export class UI {
       const s = this.project(p.pos, camera);
       p.el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px)`;
     }
+    if (this.tipTimer > 0) {
+      this.tipTimer -= dt;
+      if (this.tipTimer <= 0) this.tipEl.hidden = true;
+    }
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.bannerEl.classList.remove('show');
@@ -168,7 +221,8 @@ export class UI {
     if (!p) return;
     let ctx;
     if (game.slot.isOpen) {
-      ctx = `s|${game.slot.opts.mode === 'jinx' ? 'JINX' : 'STOP'}`;
+      const counting = !!game.slot.seq;
+      ctx = `s|${counting ? 'FASTER' : game.slot.opts.mode === 'jinx' ? 'JINX' : 'STOP'}`;
     } else if (p.hasBall) {
       const dunk = distToHoop(p.pos.x, p.pos.z) < PLAYER.dunkRange;
       const blocked = game.needsClear && game.offense === p.team;
@@ -192,7 +246,10 @@ export class UI {
     this.btn.b.hidden = slot;
     this.btn.c.hidden = !(offense && pass === '1');
     if (this.hint) {
-      if (slot) this.hint.innerHTML = `<b>Space</b> ${aLabel === 'JINX' ? 'stop the CPU reel on anything else' : 'stop the next reel'}`;
+      if (slot) {
+        const what = { JINX: 'stop their last reel on a dud', STOP: 'stop the next reel', FASTER: 'speed up the count' }[aLabel];
+        this.hint.innerHTML = `<b>Space</b> ${what}`;
+      }
       else if (offense) {
         const shoot = aLabel === 'DUNK' ? '<b>Space</b> dunk' : '<b>Space</b> shoot (spin the reels)';
         this.hint.innerHTML = `${shoot} · <b>Shift</b> juke${pass === '1' ? ' · <b>E</b> pass' : ''}`;

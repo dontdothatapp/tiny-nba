@@ -322,6 +322,20 @@ export class Sound {
     this.ooh(0.8);
   }
 
+  // One step of the score count-up; each step a little higher, Balatro style.
+  scoreTick(step, kind) {
+    const base = kind === 'hand' ? 392 : kind === 'chips' ? 523 : kind === 'mult' ? 659 : 784;
+    const f = base * 2 ** (step / 14);
+    this.tone({ type: 'square', freq: f, to: f * 1.02, dur: 0.07, gain: 0.05 });
+    this.tone({ type: 'triangle', freq: f * 2, dur: 0.09, gain: 0.05, delay: 0.01 });
+    if (kind === 'x') this.tone({ freq: 140, to: 70, dur: 0.14, gain: 0.3 });
+  }
+
+  coin() {
+    this.tone({ type: 'square', freq: 988, dur: 0.06, gain: 0.05 });
+    this.tone({ type: 'square', freq: 1319, dur: 0.12, gain: 0.05, delay: 0.06 });
+  }
+
   reelTick() {
     this.noise({ type: 'highpass', freq: 3500, dur: 0.018, gain: 0.05 });
   }

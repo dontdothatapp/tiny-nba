@@ -1,134 +1,13 @@
 import { SLOT, clamp } from './config.js';
-import { pixelCanvas } from './voxel.js';
+import { iconURL } from './icons.js';
 
-// Three reels of pixel icons. Three of a kind scores; bombs blow the ball up.
-export const OUTCOMES = {
-  bucket: { label: 'BUCKET!', make: true },
-  moonshot: { label: 'MOONSHOT!', make: true, bonus: 1 },
-  jackpot: { label: 'JACKPOT!', make: true },
-  boom: { label: 'KABOOM!', make: false },
-  brick: { label: 'BRICK', make: false },
-};
-
-export function evaluate(syms) {
-  if (syms.filter((s) => s === 'bomb').length >= 2) return 'boom';
-  const core = syms.filter((s) => s !== 'flame'); // flames are wild
-  if (!core.length) return 'jackpot';
-  const first = core[0];
-  if (first !== 'bomb' && core.every((s) => s === first)) {
-    return first === 'ball' ? 'bucket' : first === 'star' ? 'moonshot' : 'jackpot';
-  }
-  return 'brick';
-}
-
-export function shuffledStrip(counts) {
-  const strip = [];
-  for (const [sym, n] of Object.entries(counts)) for (let i = 0; i < n; i++) strip.push(sym);
-  for (let i = strip.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [strip[i], strip[j]] = [strip[j], strip[i]];
-  }
-  return strip;
-}
-
-// ------------------------------------------------------------ pixel icons --
-
-const MAPS = {
-  star: [
-    '.....YY.....',
-    '.....YY.....',
-    '....YWYY....',
-    'YYYYYWYYYYYY',
-    '.YYYYYYYYYO.',
-    '..YYYYYYYO..',
-    '...YYYYYY...',
-    '...YYYYYYO..',
-    '..YYYO.YYYO.',
-    '..YYO...YYO.',
-    '.YYO.....YO.',
-    '............',
-  ],
-  bell: [
-    '.....BB.....',
-    '....BYYB....',
-    '...BYYYYB...',
-    '..BYYWYYYB..',
-    '..BYWYYYYB..',
-    '..BYYYYYYB..',
-    '.BYYYYYYYYB.',
-    '.BYYYYYYYOB.',
-    'BYYYYYYYYYOB',
-    'BBBBBBBBBBBB',
-    '....BOOB....',
-    '.....BB.....',
-  ],
-  bomb: [
-    '........FS..',
-    '.......F.SS.',
-    '......F..S..',
-    '....DDDD....',
-    '..DDDDDDDD..',
-    '.DDWDDDDDDD.',
-    '.DWDDDDDDDD.',
-    '.DDDDDDDDDD.',
-    '.DDDDDDDDDD.',
-    '..DDDDDDDD..',
-    '...DDDDDD...',
-    '............',
-  ],
-  flame: [
-    '.....R......',
-    '....RR......',
-    '....RYR..R..',
-    '...RYYR.RR..',
-    '..RYYYYRRR..',
-    '..RYYWYYYR..',
-    '.RYYWWWYYR..',
-    '.RYWWWWWYYR.',
-    '.RYWWWWWWYR.',
-    '.RYYWWWWYYR.',
-    '..RYYYYYYR..',
-    '...RRRRRR...',
-  ],
-};
-const COLORS = {
-  Y: '#ffd23f',
-  W: '#fff3b0',
-  O: '#e0a000',
-  B: '#a86b00',
-  D: '#2b2230',
-  F: '#a0784a',
-  S: '#ffb02e',
-  R: '#ff5a2e',
-};
-
-const iconCache = {};
-export function iconURL(sym) {
-  if (iconCache[sym]) return iconCache[sym];
-  const c = pixelCanvas(12, 12, ({ px }) => {
-    if (sym === 'ball') {
-      for (let y = 0; y < 12; y++) {
-        for (let x = 0; x < 12; x++) {
-          const d = Math.hypot(x - 5.5, y - 5.5);
-          if (d > 5.6) continue;
-          let col = d > 4.7 ? '#8a3d10' : '#f28a2e';
-          if (d <= 4.7 && (Math.abs(x - 5.5) < 0.6 || Math.abs(y - 5.5) < 0.6 || Math.abs(d - 3.6) < 0.45)) col = '#6b2c0c';
-          if (x === 3 && y === 3) col = '#ffc27a';
-          px(x, y, col);
-        }
-      }
-      return;
-    }
-    MAPS[sym].forEach((row, y) => [...row].forEach((ch, x) => ch !== '.' && px(x, y, COLORS[ch])));
-  });
-  iconCache[sym] = c.toDataURL();
-  return iconCache[sym];
-}
-
-// -------------------------------------------------------------- machine ---
+export { iconURL };
 
 const CELL = 40;
+const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
+// The slot machine over the shooter's head. Phase 1: three reels, stopped one
+// by one. Phase 2: the shot's maths counted up step by step, Balatro style.
 export class SlotMachine {
   constructor(parent, audio) {
     this.audio = audio;
@@ -136,17 +15,27 @@ export class SlotMachine {
     this.el.className = 'slot';
     this.el.hidden = true;
     this.el.innerHTML = `
-      <div class="slot-title"></div>
+      <div class="slot-head"><span class="slot-title"></span><span class="slot-need">NEED <b></b></span></div>
       <div class="slot-window">
         <div class="reel"><div class="strip"></div></div>
         <div class="reel"><div class="strip"></div></div>
         <div class="reel"><div class="strip"></div></div>
         <div class="slot-line"></div>
+        <div class="slot-hand"></div>
       </div>
+      <div class="slot-calc"><span class="chips">0</span><i>×</i><span class="mult">0</span></div>
+      <div class="slot-bar"><div class="fill"></div><div class="mark"></div><span class="power"></span></div>
       <div class="slot-hint"></div>`;
     parent.appendChild(this.el);
-    this.titleEl = this.el.querySelector('.slot-title');
-    this.hintEl = this.el.querySelector('.slot-hint');
+    const q = (s) => this.el.querySelector(s);
+    this.titleEl = q('.slot-title');
+    this.needEl = q('.slot-need b');
+    this.hintEl = q('.slot-hint');
+    this.handEl = q('.slot-hand');
+    this.chipsEl = q('.chips');
+    this.multEl = q('.mult');
+    this.fillEl = q('.fill');
+    this.powerEl = q('.power');
     this.reelEls = [...this.el.querySelectorAll('.reel')];
     this.open_ = false;
   }
@@ -155,14 +44,16 @@ export class SlotMachine {
     return this.open_;
   }
 
-  // opts: { mode: 'shoot' | 'jinx', title, hint, strips, speeds, slip,
-  //         preset: [sym|null x3] (reels the CPU stops), aiSlip, onDone }
+  // opts: { mode: 'shoot' | 'jinx', title, need, hint, strips, speeds, slip,
+  //   preset: [sym|null x3] (reels the CPU stops), aiSlip,
+  //   score(syms) -> result from scoreShot, onCharm(charm, step), onDone(syms, result) }
   open(opts) {
     this.opts = opts;
     this.open_ = true;
+    this.seq = null;
     this.doneT = -1;
-    this.result = null;
     this.activeT = 0;
+    this.t = 0;
     this.reels = opts.strips.map((strip, i) => {
       const el = this.reelEls[i];
       const stripEl = el.querySelector('.strip');
@@ -188,16 +79,27 @@ export class SlotMachine {
       };
     });
     this.titleEl.textContent = opts.title;
+    this.needEl.textContent = opts.need;
     this.hintEl.textContent = opts.hint;
+    this.handEl.textContent = '';
+    this.handEl.className = 'slot-hand';
+    this.chips = 0;
+    this.mult = 0;
+    this.chipsEl.textContent = '0';
+    this.multEl.textContent = '0';
+    this.fillEl.style.width = '0%';
+    this.fillEl.className = 'fill';
+    this.powerEl.textContent = '';
     this.el.classList.toggle('jinx', opts.mode === 'jinx');
-    this.el.classList.remove('win', 'lose', 'closing');
+    this.el.classList.remove('win', 'lose', 'counting');
+    for (const f of this.el.querySelectorAll('.float')) f.remove();
     this.el.hidden = false;
-    this.t = 0;
     this.markActive();
   }
 
   close() {
     this.open_ = false;
+    this.seq = null;
     this.el.hidden = true;
   }
 
@@ -218,12 +120,12 @@ export class SlotMachine {
     this.activeT = 0;
   }
 
-  // The symbol a stopping reel would like to slip onto, for the shooter.
+  // What a stopping reel would like to slip onto, for the shooter.
   wanted(i) {
-    const done = this.reels.slice(0, i).filter((r) => r.state !== 'spin').map((r) => r.result);
-    const core = done.filter((s) => s !== 'flame' && s !== 'bomb');
-    if (core.length) return [core[0], 'flame'];
-    return ['ball', 'star', 'bell', 'flame'];
+    const done = this.reels.slice(0, i).map((r) => r.result);
+    const core = done.find((s) => s !== 'flame' && s !== 'leaf' && s !== 'bomb' && s !== 'bell');
+    if (core) return [core, 'flame', 'leaf'];
+    return ['ball', 'star', 'flame', 'leaf'];
   }
 
   stopReel(reel, { slip = 0, want = null, aiSlipAgainst = null, exact = null } = {}) {
@@ -253,21 +155,94 @@ export class SlotMachine {
     this.markActive();
   }
 
-  // The player pressed the button: stop the reel they control.
+  // The player pressed the button: stop their reel, or hurry the count.
   press() {
+    if (this.seq) {
+      this.seq.fast = true;
+      return;
+    }
     const reel = this.activeReel();
     if (!reel) return;
     const i = this.reels.indexOf(reel);
     if (this.opts.mode === 'jinx') {
-      const first = this.reels[0].result === 'flame' ? this.reels[1].result : this.reels[0].result;
+      const first = [this.reels[0].result, this.reels[1].result].find((s) => s !== 'flame' && s !== 'leaf');
       this.stopReel(reel, { aiSlipAgainst: first });
     } else {
       this.stopReel(reel, { slip: this.opts.slip, want: this.wanted(i) });
     }
   }
 
-  // anchor: screen positions of the shooter's head and feet. In portrait the
-  // machine sits under the shooter so it never hides the hoop.
+  float(text, cls, reel = 1) {
+    const f = document.createElement('div');
+    f.className = `float ${cls}`;
+    f.textContent = text;
+    f.style.left = `${4 + reel * 49 + 22}px`;
+    this.el.querySelector('.slot-window').appendChild(f);
+    setTimeout(() => f.remove(), 900);
+  }
+
+  setCalc(chips, mult) {
+    const bump = (el, v) => {
+      el.textContent = fmt(v);
+      el.classList.remove('num-pop');
+      void el.offsetWidth;
+      el.classList.add('num-pop');
+    };
+    if (chips !== this.chips) bump(this.chipsEl, chips);
+    if (mult !== this.mult) bump(this.multEl, mult);
+    this.chips = chips;
+    this.mult = mult;
+  }
+
+  startScoring() {
+    const syms = this.reels.map((r) => r.result);
+    const result = this.opts.score(syms);
+    this.seq = { syms, result, i: -1, t: 0, fast: false, n: 0, final: null };
+    this.el.classList.add('counting');
+    this.hintEl.textContent = '';
+    for (const r of this.reels) r.el.classList.remove('active');
+  }
+
+  // Run one step of the count-up; returns how long it holds.
+  runStep(st) {
+    const s = this.seq;
+    s.n++;
+    const pitch = Math.min(s.n, 14);
+    if (st.kind === 'hand') {
+      this.handEl.textContent = st.level > 1 ? `${st.label} LV${st.level}` : st.label;
+      this.handEl.className = `slot-hand show${st.label === 'HIGH ROLL' ? ' meh' : ''}`;
+      st.match.forEach((i) => this.reels[i].el.classList.add('hit'));
+      this.setCalc(st.chips, st.mult);
+      this.audio.scoreTick(pitch, 'hand');
+      return 0.34;
+    }
+    if (st.kind === 'final') {
+      s.final = { t: 0, ...st };
+      return 0;
+    }
+    let chips = this.chips + (st.chips || 0);
+    let mult = this.mult + (st.mult || 0);
+    if (st.xmult) mult = Math.round(mult * st.xmult * 10) / 10;
+    this.setCalc(chips, mult);
+    const reel = st.kind === 'reel' ? st.reel : 1;
+    if (st.kind === 'reel') {
+      const el = this.reels[st.reel].el;
+      el.classList.remove('pulse');
+      void el.offsetWidth;
+      el.classList.add('pulse');
+    } else {
+      this.opts.onCharm?.(st.charm, st);
+      this.float(st.charm.def.name, 'n', 1);
+    }
+    const parts = [];
+    if (st.chips) parts.push([`+${st.chips}`, 'c']);
+    if (st.mult) parts.push([`+${fmt(st.mult)} mult`, 'm']);
+    if (st.xmult) parts.push([`×${fmt(st.xmult)}`, 'x']);
+    parts.forEach(([t, c], k) => setTimeout(() => this.float(t, c, reel), k * 70));
+    this.audio.scoreTick(pitch, st.xmult ? 'x' : st.mult ? 'mult' : 'chips');
+    return Math.max(0.1, 0.24 - s.n * 0.012);
+  }
+
   update(dt, anchor, vw, vh, below = false) {
     if (!this.open_) return;
     this.t += dt;
@@ -278,7 +253,7 @@ export class SlotMachine {
         const tick = Math.floor(r.p);
         if (tick !== r.lastTick) {
           r.lastTick = tick;
-          if (i === this.reels.indexOf(this.activeReel())) this.audio.reelTick();
+          if (r === this.activeReel()) this.audio.reelTick();
         }
         if (r.preset && this.t > r.presetAt && this.reels.slice(0, i).every((q) => q.state !== 'spin')) {
           this.stopReel(r, { exact: r.preset });
@@ -298,39 +273,62 @@ export class SlotMachine {
       r.stripEl.style.transform = `translateY(${((1 - r.L - pm) * CELL).toFixed(1)}px)`;
     }
     const active = this.activeReel();
-    if (active && this.activeT > SLOT.autoStop) {
-      // Too slow: the reel stops wherever it is.
-      this.stopReel(active, {});
-    }
-    if (this.doneT < 0 && this.reels.every((r) => r.state === 'done')) {
-      this.doneT = 0;
-      const syms = this.reels.map((r) => r.result);
-      const outcome = evaluate(syms);
-      this.result = { syms, outcome };
-      const made = OUTCOMES[outcome].make;
-      const good = this.opts.mode === 'jinx' ? !made : made;
-      this.el.classList.add(good ? 'win' : 'lose');
-      this.titleEl.textContent = this.opts.mode === 'jinx' ? (made ? 'NICE TRY' : 'JINXED!') : OUTCOMES[outcome].label;
-      this.hintEl.textContent = '';
-      if (good) this.audio.slotWin();
-      else this.audio.slotLose();
+    if (active && this.activeT > SLOT.autoStop) this.stopReel(active, {});
+    if (!this.seq && this.reels.every((r) => r.state === 'done')) this.startScoring();
+
+    const s = this.seq;
+    if (s && this.doneT < 0) {
+      const sdt = dt * (s.fast ? 4 : 1);
+      if (s.final) {
+        const f = s.final;
+        f.t += sdt;
+        const k = clamp(f.t / 0.45, 0, 1);
+        const shown = Math.round(f.power * k * (2 - k));
+        this.powerEl.textContent = `${shown} / ${f.need}`;
+        this.fillEl.style.width = `${(clamp(shown / f.need, 0, 2) / 2) * 100}%`;
+        this.fillEl.classList.toggle('over', shown >= f.need);
+        if (k >= 1) this.finish(f);
+      } else {
+        s.t -= sdt;
+        while (s.t <= 0 && !s.final) s.t += this.runStep(s.result.steps[++s.i]);
+      }
     }
     if (this.doneT >= 0) {
-      this.doneT += dt;
-      if (this.doneT > 0.55) {
-        const res = this.result;
+      this.doneT += dt * (s.fast ? 2 : 1);
+      if (this.doneT > 0.65) {
         const cb = this.opts.onDone;
         this.close();
-        cb(res.syms, res.outcome);
+        cb(s.syms, s.result);
         return;
       }
     }
+
+    // Float above the shooter (or under them in portrait), kept on screen.
     const w = this.el.offsetWidth || 180;
-    const h = this.el.offsetHeight || 120;
+    const h = this.el.offsetHeight || 200;
     const x = clamp(anchor.x - w / 2, 8, vw - w - 8);
     let y = anchor.headY - h - 10;
     if (below && anchor.footY + 24 + h < vh - 210) y = anchor.footY + 24;
-    y = clamp(y, 70, vh - h - 8);
+    y = clamp(y, 64, vh - h - 8);
     this.el.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+  }
+
+  finish(f) {
+    this.doneT = 0;
+    const jinx = this.opts.mode === 'jinx';
+    const good = jinx ? !f.made : f.made;
+    this.el.classList.add(good ? 'win' : 'lose');
+    let label;
+    if (f.special === 'kaboom') label = 'KABOOM!';
+    else if (f.special === 'moonshot') label = 'MOONSHOT!';
+    else if (f.special === 'jackpot') label = 'JACKPOT!';
+    else if (f.special === 'fireworks') label = 'FIREWORKS!';
+    else if (jinx) label = f.made ? 'NICE TRY' : 'JINXED!';
+    else label = f.made ? (f.power >= f.need * 3 ? 'OVERKILL!' : 'IN!') : 'SHORT';
+    this.handEl.textContent = f.bonus ? `${label} +${f.bonus}` : label;
+    this.handEl.className = `slot-hand show stamp ${good ? 'good' : 'bad'}`;
+    if (good) this.audio.slotWin();
+    else this.audio.slotLose();
+    if (f.power >= f.need * 3 && f.made) this.audio.fireOn();
   }
 }
