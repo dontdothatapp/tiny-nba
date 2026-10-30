@@ -18,6 +18,31 @@ const MAX_BOOST = 12;
 const AMBIENCE = [0.08, 0.25];
 const MUSIC = 0.3;
 
+// The announcer speaks up now and then, not on every play. Each line has
+// odds of being said (everyday plays get CALL_ODDS), half that when it was
+// also his last line, and after any line he stays quiet for CALL_GAP
+// seconds. Lines with odds of 1 are always said.
+const CALL_ODDS = 0.25;
+const CALL_GAP = 12;
+const CALL_RARE = 0.6;
+const CALL_LINES = {
+  'TIP OFF': 1,
+  'YOU WIN': 1,
+  'CPU WINS': 1,
+  'MOONSHOT!': CALL_RARE,
+  'JACKPOT!': CALL_RARE,
+  'FIREWORKS!': CALL_RARE,
+  'KABOOM!': CALL_RARE,
+  'OVERKILL!': CALL_RARE,
+  "YOU'RE ON FIRE": CALL_RARE,
+  'CPU ON FIRE': CALL_RARE,
+  'LEVEL UP!': CALL_RARE,
+  'MOON GRAVITY': CALL_RARE,
+  'MEGA HOOP': CALL_RARE,
+  'BOUNCY COURT': CALL_RARE,
+  ZOOMIES: CALL_RARE,
+};
+
 // The synth stand-ins' music: Fmaj7, Em7, Dm7, G7 (MIDI note numbers).
 const CHORDS = [
   [53, 57, 60, 64],
@@ -104,6 +129,7 @@ export class Sound {
     this.musicLevel = 0.12;
     this.ambLevels = [0.006, 0.022];
     this.clips = { call: {}, sound: {} };
+    this.quietUntil = 0;
     this.clipBytes = fetchClips();
     try {
       const s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
@@ -280,13 +306,23 @@ export class Sound {
     return src;
   }
 
-  // The announcer, keyed by the popup or banner text. Each line cuts off the
-  // one before, so a steal into a dunk doesn't turn into a pile-up.
+  // The announcer, keyed by the popup or banner text, when he feels like it
+  // (see CALL_LINES). Each line cuts off the one before, so a steal into a
+  // dunk doesn't turn into a pile-up.
   call(label) {
+    if (!this.ok) return;
+    let odds = CALL_LINES[label] ?? CALL_ODDS;
+    if (odds < 1) {
+      if (this.ctx.currentTime < this.quietUntil) return;
+      if (label === this.lastCall) odds /= 2;
+      if (Math.random() >= odds) return;
+    }
     const src = this.play(label, { kind: 'call', gain: 1.5 });
     if (!src) return;
     this.voice?.stop();
     this.voice = src;
+    this.lastCall = label;
+    this.quietUntil = this.ctx.currentTime + CALL_GAP;
   }
 
   startAmbience() {

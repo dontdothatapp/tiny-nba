@@ -47,7 +47,7 @@ npm run sounds -- vo-bucket sfx-cheer   # remake just these
 npm run sounds -- --all                 # remake everything (about 2,000 credits)
 ```
 
-To change a sound, edit its prompt in the list at the top of `tools/make-sounds.js` and remake it. The same list holds the announcer's voice, and how loud each sound plays in the game is set in `src/audio.js`.
+To change a sound, edit its prompt in the list at the top of `tools/make-sounds.js` and remake it. The same list holds the announcer's voice, and how loud each sound plays in the game is set in `src/audio.js`, as is how often the announcer speaks up (only the tip-off and the result are always called).
 
 ## How it plays
 
