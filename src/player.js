@@ -373,7 +373,7 @@ export class Player {
         this.action = null;
         this.vy = 0;
         this.vel.x = (this.pos.x - COURT.hoop.x) * 1.5;
-        this.vel.z = 1.5;
+        this.vel.z = 1.5 * (a.dir ?? 1);
       }
     }
   }
@@ -594,7 +594,6 @@ export class Player {
     const sy = 1 - sq + stretch;
     const sxz = 1 + sq * 0.6 - stretch * 0.5;
     this.root.scale.set(BODY * sxz, BODY * sy, BODY * sxz);
-    this.head.scale.setScalar(MODS.heads);
 
     // Faces: expressions time out, and everyone blinks now and then.
     if (this.exprT > 0) {
@@ -619,7 +618,7 @@ export class Player {
     this.ring.position.x = this.pos.x;
     this.ring.position.z = this.pos.z;
     this.ring.scale.setScalar(1 + Math.sin(t * 6) * 0.06);
-    const headTop = (2.06 + (MODS.heads - 1) * 0.76) * BODY;
+    const headTop = 2.06 * BODY;
     this.marker.position.set(this.pos.x, this.y + headTop + 0.45 + Math.abs(Math.sin(t * 4)) * 0.15, this.pos.z);
     this.marker.rotation.y = t * 2;
   }

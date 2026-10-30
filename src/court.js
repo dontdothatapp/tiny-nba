@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COURT, MODS, damp } from './config.js';
+import { COURT, HOOPS, MODS, damp } from './config.js';
 import { BLOCK, UNIT_BOX, rng, lambert, flat, pixelTexture, toTexture } from './voxel.js';
 import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, partColor } from './animals.js';
 
@@ -593,8 +593,19 @@ function buildHoop() {
   g.add(base, pole, arm, boardMesh, rimGroup);
 
   const springs = { net: 0, netV: 0, rim: 0, rimV: 0, sway: 0, swayV: 0 };
+  // The stand and board can turn see-through when the camera is behind them.
+  const solid = [pole, arm, base, boardMesh].flatMap((m) => (Array.isArray(m.material) ? m.material : [m.material]));
+  let seeThrough = 1;
   return {
     group: g,
+    fade(want, dt) {
+      seeThrough += (want - seeThrough) * damp(8, dt);
+      for (const m of solid) {
+        m.transparent = seeThrough < 0.99;
+        m.opacity = seeThrough;
+        m.depthWrite = seeThrough > 0.9;
+      }
+    },
     swish(strength = 1) {
       springs.netV -= 6 * strength;
       springs.swayV += (Math.random() - 0.5) * 3 * strength;
@@ -797,11 +808,12 @@ export function buildCourt(scene, renderer) {
   group.add(arcGlow);
   const hoop = buildHoop();
   group.add(hoop.group);
-  // The far hoop is scenery: the game stays on this half.
+  // The far hoop: scenery in 1 on 1, the other end in 3 on 3.
   const farHoop = buildHoop();
   farHoop.group.rotation.y = Math.PI;
   farHoop.group.position.z = COURT.length;
   group.add(farHoop.group);
+  const hoops = [hoop, farHoop];
   const crowd = buildStands(group);
   buildTrees(group, island);
   buildFlowers(group, island);
@@ -819,13 +831,21 @@ export function buildCourt(scene, renderer) {
   let glowTarget = 0;
   return {
     hoop,
+    hoops,
     crowd,
     setArcGlow(on) {
       glowTarget = on ? 1 : 0;
     },
     clouds: updateClouds.clouds,
     update(t, dt, view) {
-      hoop.update(dt);
+      const cam = view?.camera.position;
+      hoops.forEach((h, i) => {
+        h.update(dt);
+        // Behind a backboard (more behind it than beside it): see through it.
+        const H = HOOPS[i];
+        const behind = cam ? (H.board - cam.z) * H.dir : 0;
+        h.fade(behind > 0.5 && behind > Math.abs(cam.x) * 0.8 ? 0.28 : 1, view?.realDt ?? dt);
+      });
       crowd.update(t, dt);
       updateClouds(dt, view);
       updateWater(t, dt);

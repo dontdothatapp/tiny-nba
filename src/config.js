@@ -1,7 +1,8 @@
-// All distances are metres. The court is a full-size FIBA court (28 x 15),
-// but the game is played on one half: our baseline is z = 0 with the hoop
-// near it, the half-court line is z = 14 and the far hoop is only scenery.
-// The ball and rim are scaled up a little so they read on a phone screen.
+// All distances are metres. The court is a full-size FIBA court (28 x 15):
+// our baseline is z = 0 with hoop 0 near it, the half-court line is z = 14
+// and hoop 1 is at the far end. 1 on 1 is played on our half only; 3 on 3
+// uses the whole court. The ball and rim are scaled up a little so they read
+// on a phone screen.
 
 export const G = 13; // gravity, a bit stronger than real life for snappier arcs
 
@@ -21,6 +22,13 @@ export const COURT = {
   restrictedR: 1.25,
 };
 COURT.arcCornerZ = COURT.hoop.z + Math.sqrt(COURT.arcR ** 2 - COURT.cornerX ** 2);
+
+// Both hoops. dir points from a hoop's baseline out into the court, so
+// "in front of the hoop" is +dir in z; board is the backboard's z.
+export const HOOPS = [
+  { idx: 0, x: 0, y: COURT.hoop.y, z: COURT.hoop.z, dir: 1, board: COURT.board.z },
+  { idx: 1, x: 0, y: COURT.hoop.y, z: COURT.length - COURT.hoop.z, dir: -1, board: COURT.length - COURT.board.z },
+];
 
 export const BALL_R = 0.15;
 
@@ -47,12 +55,12 @@ export const PLAYER = {
 };
 
 export const SHOT_CLOCK = 12;
+export const SHOT_CLOCK_FULL = 20; // full court: time to bring it up
 
 // Court events tweak these for a few possessions. Everything that moves reads
 // them, so an event only has to change numbers here.
 export const MODS = {
   gravity: 1, // multiplies G for players and the ball
-  heads: 1, // head scale (looks only)
   hoop: 1, // rim radius multiplier
   bounce: 0.68, // ball restitution off the floor
   speed: 1, // player run speed
@@ -168,11 +176,17 @@ export const PALETTE = {
 };
 
 // Where players may stand: a little past the lines so a loose ball is always
-// reachable. The ball's invisible walls sit just outside this.
+// reachable. The ball's invisible walls sit just outside this. The game sets
+// the far end for half or full court.
 export const BOUNDS = { x: 8.1, z0: -0.6, z1: 14.6 };
 export const BALL_WALLS = { x: 8.3, z0: -0.8, z1: 14.8 };
+export function setCourtSize(full) {
+  BOUNDS.z1 = full ? COURT.length + 0.6 : COURT.depth + 0.6;
+  BALL_WALLS.z1 = BOUNDS.z1 + 0.2;
+}
 
-// Floor spots used by off-ball players. Perimeter spots sit beyond the arc.
+// Floor spots used by off-ball players, around hoop 0 (spotAt() maps them to
+// either hoop). Perimeter spots sit beyond the arc.
 export const SPOTS = [
   { x: -5.6, z: 6.1 },
   { x: 5.6, z: 6.1 },
@@ -187,13 +201,21 @@ export const SPOTS = [
   { x: 1.3, z: 2.0 },
 ];
 
-export function distToHoop(x, z) {
-  return Math.hypot(x - COURT.hoop.x, z - COURT.hoop.z);
+// z measured from a hoop's own baseline, as if it were hoop 0.
+export const localZ = (z, h = HOOPS[0]) => (h.dir > 0 ? z : COURT.length - z);
+
+export function spotAt(s, h = HOOPS[0]) {
+  return { x: s.x, z: h.dir > 0 ? s.z : COURT.length - s.z };
 }
 
-export function isBeyondArc(x, z) {
-  if (z < COURT.arcCornerZ) return Math.abs(x) > COURT.cornerX;
-  return distToHoop(x, z) > COURT.arcR;
+export function distToHoop(x, z, h = HOOPS[0]) {
+  return Math.hypot(x - h.x, z - h.z);
+}
+
+export function isBeyondArc(x, z, h = HOOPS[0]) {
+  const lz = localZ(z, h);
+  if (lz < COURT.arcCornerZ) return Math.abs(x) > COURT.cornerX;
+  return Math.hypot(x - COURT.hoop.x, lz - COURT.hoop.z) > COURT.arcR;
 }
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

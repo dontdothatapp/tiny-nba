@@ -5,6 +5,10 @@ import {
   HEIGHTS,
   BALL_R,
   SHOT_CLOCK,
+  SHOT_CLOCK_FULL,
+  HOOPS,
+  BOUNDS,
+  setCourtSize,
   SLOT,
   DEFENSE,
   LEVELS,
@@ -27,7 +31,6 @@ import { thinkAI } from './ai.js';
 import { scoreShot, needFor, stripCounts, shuffledStrip, aiReels } from './scoring.js';
 import { rollOffers, takeOffer, flagOf } from './charms.js';
 
-const HOOP = COURT.hoop;
 const tmp = new THREE.Vector3();
 const MOD_DEFAULTS = { ...MODS };
 
@@ -39,7 +42,6 @@ const JERSEY_NUMBERS = [
 // Court events: a few possessions of weirdness, announced on the check.
 const EVENTS = [
   { title: 'MOON GRAVITY', sub: 'Floaty jumps, floaty shots', mods: { gravity: 0.42 } },
-  { title: 'BIG HEAD MODE', sub: 'Same skills, bigger heads', mods: { heads: 1.75 } },
   { title: 'MEGA HOOP', sub: 'Huge rim, friendlier reels', mods: { hoop: 1.65 } },
   { title: 'BOUNCY COURT', sub: 'Boing', mods: { bounce: 0.94, jump: 1.3 } },
   { title: 'ZOOMIES', sub: 'Everybody runs faster', mods: { speed: 1.35 } },
@@ -100,6 +102,10 @@ export class Game {
     this.hitstopT = 0;
     this.mode = mode;
     this.size = MODES[mode].size;
+    // 3 on 3 runs the length of the court; 1 on 1 stays on one half.
+    this.full = this.size > 1;
+    this.clockLen = this.full ? SHOT_CLOCK_FULL : SHOT_CLOCK;
+    setCourtSize(this.full);
     this.diffKey = difficulty;
     this.diff = DIFFICULTY[difficulty];
     this.mateDiff = DIFFICULTY.pro;
@@ -288,6 +294,13 @@ export class Game {
     return this.scaleNow;
   }
 
+  // The hoop the camera keeps in view: the one being attacked (or shot at).
+  cameraHoop() {
+    const b = this.ball;
+    if (b.shot) return HOOPS[b.shot.hoop ?? 0];
+    return this.hoopOf(this.offense ?? 0);
+  }
+
   cameraFocus() {
     const pts = [];
     const b = this.ball;
@@ -305,7 +318,15 @@ export class Game {
 
   // ---- possessions ------------------------------------------------------
 
-  checkLayout(off) {
+  // The hoop a team shoots at. In 3 on 3 you attack hoop 0 and the CPU
+  // attacks hoop 1; on a half court everyone shoots at hoop 0.
+  hoopOf(team) {
+    return this.full ? HOOPS[team] : HOOPS[0];
+  }
+
+  checkLayout(off, start = false) {
+    if (this.full) return this.fullLayout(off, start);
+    const HOOP = HOOPS[0];
     const layout = new Map();
     const o = this.teams[off].players;
     const d = this.teams[1 - off].players;
@@ -332,33 +353,75 @@ export class Game {
     return layout;
   }
 
+  // Full court: the game starts at centre court; after that the offense
+  // inbounds under the hoop it defends and brings the ball up, while the
+  // defense gets back to protect its own hoop.
+  fullLayout(off, start) {
+    const layout = new Map();
+    const att = this.hoopOf(off);
+    const home = this.hoopOf(1 - off);
+    const o = this.teams[off].players;
+    const d = this.teams[1 - off].players;
+    const side = Math.random() < 0.5 ? 1 : -1;
+    let spots;
+    if (start) {
+      const mid = COURT.depth;
+      spots = [
+        { x: 0, z: mid + att.dir * 0.8 },
+        { x: -4.6 * side, z: mid - att.dir * 3.2 },
+        { x: 4.6 * side, z: mid - att.dir * 2.2 },
+      ];
+    } else {
+      spots = [
+        { x: rand(-1.4, 1.4), z: home.z + home.dir * 3.6 },
+        { x: -4.8 * side, z: home.z + home.dir * 8.5 },
+        { x: 4.8 * side, z: home.z + home.dir * 10.5 },
+      ];
+    }
+    o.forEach((p, i) => layout.set(p, spots[i]));
+    d.forEach((p, i) => {
+      if (start) {
+        // Between their man and the hoop they defend.
+        const s = spots[i];
+        layout.set(p, { x: s.x * 0.85, z: s.z - att.dir * 1.6 });
+      } else {
+        // Back on defense, around the top of their own key.
+        layout.set(p, { x: [0, -3.8 * side, 3.8 * side][i], z: att.z + att.dir * [7.6, 6.4, 6.4][i] });
+      }
+    });
+    return layout;
+  }
+
   setupCheck(off, snap = false) {
     this.slot.close();
     this.offense = off;
     this.needsClear = false;
-    this.shotClock = SHOT_CLOCK;
+    this.shotClock = this.clockLen;
     this.resetClockOnGrab = false;
-    this.layout = this.checkLayout(off);
+    this.layout = this.checkLayout(off, snap);
+    const holder = this.teams[off].players[0];
     for (const p of this.players) {
       const s = this.layout.get(p);
+      // Full court: only the inbounder hops into place; everyone else is
+      // already running to where they want to be.
+      const place = snap || !this.full || p === holder;
       if (snap) p.pos.set(s.x, 0, s.z);
-      else p.hopTo(s.x, s.z);
-      p.vel.set(0, 0, 0);
+      else if (place) p.hopTo(s.x, s.z);
+      if (place) p.vel.set(0, 0, 0);
       p.y = 0;
       p.vy = 0;
       p.action = null;
       p.hasBall = false;
       p.brain = {};
       p.pendingJump = -1;
-      const target = p.team === off ? HOOP : p.mark.pos;
-      p.facing = Math.atan2(target.x - p.pos.x, target.z - p.pos.z);
+      const target = p.team === off ? this.hoopOf(off) : p.mark.pos;
+      if (place) p.facing = Math.atan2(target.x - p.pos.x, target.z - p.pos.z);
     }
-    const holder = this.teams[off].players[0];
     this.giveBall(holder, true);
-    holder.action = { type: 'hold', t: 0, dur: 0.9 };
+    this.checkDur = this.full ? 0.7 : 0.9;
+    holder.action = { type: 'hold', t: 0, dur: this.checkDur };
     this.phase = 'check';
     this.phaseT = 0;
-    this.checkDur = 0.9;
     this.updateControl(true);
     this.ui.setPossession(off, false);
 
@@ -371,7 +434,8 @@ export class Game {
       // The first check of a game doubles as the one-line tutorial.
       const first = !this.demo && !this.tipShown;
       if (first) this.tipShown = true;
-      this.say(title, first ? 'Shoot spins the reels: get three in a row' : 'Check', first ? 2000 : 900);
+      const sub = this.full && off === this.humanTeam ? 'Bring it up' : 'Check';
+      this.say(title, first ? 'Shoot spins the reels: get three in a row' : sub, first ? 2000 : 900);
     };
     if (this.demo || !this.runLevelUps(announce)) announce();
   }
@@ -421,10 +485,12 @@ export class Game {
     p.squash = Math.max(p.squash, 0.45);
     if (p.team !== this.offense) {
       this.offense = p.team;
-      this.needsClear = true;
-      this.shotClock = SHOT_CLOCK;
+      // Half court: take it back past the arc. Full court: just go the
+      // other way.
+      this.needsClear = !this.full;
+      this.shotClock = this.clockLen;
     } else if (this.resetClockOnGrab) {
-      this.shotClock = SHOT_CLOCK;
+      this.shotClock = this.clockLen;
     }
     this.resetClockOnGrab = false;
     this.ui.setPossession(this.offense, this.needsClear);
@@ -518,7 +584,10 @@ export class Game {
     p.faceTarget = null;
     const handler = b.state === 'held' ? b.holder : null;
     if (handler && handler.team !== p.team) p.faceTarget = Math.atan2(handler.pos.x - p.pos.x, handler.pos.z - p.pos.z);
-    else if (p.hasBall) p.faceTarget = Math.atan2(HOOP.x - p.pos.x, HOOP.z - p.pos.z);
+    else if (p.hasBall) {
+      const h = this.hoopOf(p.team);
+      p.faceTarget = Math.atan2(h.x - p.pos.x, h.z - p.pos.z);
+    }
     p.stance = !!handler && handler.team !== p.team && Math.hypot(handler.pos.x - p.pos.x, handler.pos.z - p.pos.z) < 3;
 
     if (this.slot.isOpen) {
@@ -550,8 +619,9 @@ export class Game {
   shotContext(p) {
     const team = this.teams[p.team];
     const other = this.teams[1 - p.team];
-    const d = distToHoop(p.pos.x, p.pos.z);
-    const two = isBeyondArc(p.pos.x, p.pos.z);
+    const h = this.hoopOf(p.team);
+    const d = distToHoop(p.pos.x, p.pos.z, h);
+    const two = isBeyondArc(p.pos.x, p.pos.z, h);
     const contest = this.contest(p);
     return {
       d,
@@ -603,7 +673,8 @@ export class Game {
       }
       return;
     }
-    if (distToHoop(p.pos.x, p.pos.z) < PLAYER.dunkRange) {
+    const HOOP = this.hoopOf(p.team);
+    if (distToHoop(p.pos.x, p.pos.z, HOOP) < PLAYER.dunkRange) {
       this.startDunk(p);
       return;
     }
@@ -689,6 +760,7 @@ export class Game {
 
   contest(p) {
     let c = 0;
+    const HOOP = this.hoopOf(p.team);
     const hx = HOOP.x - p.pos.x;
     const hz = HOOP.z - p.pos.z;
     const hl = Math.hypot(hx, hz) || 1;
@@ -721,8 +793,9 @@ export class Game {
     if (!a || a.type !== 'shot' || a.released || !p.hasBall) return;
     a.released = true;
     const team = this.teams[p.team];
-    const d = distToHoop(p.pos.x, p.pos.z);
-    const two = isBeyondArc(p.pos.x, p.pos.z);
+    const HOOP = this.hoopOf(p.team);
+    const d = distToHoop(p.pos.x, p.pos.z, HOOP);
+    const two = isBeyondArc(p.pos.x, p.pos.z, HOOP);
     const points = (two ? 2 : 1) + res.bonus;
     const f = p.forward();
     const from = new THREE.Vector3(p.pos.x + f.x * 0.08, p.y + HEIGHTS.release, p.pos.z + f.z * 0.08);
@@ -760,7 +833,7 @@ export class Game {
     b.rimOn = !res.made;
     const outcome = res.special || (res.made ? 'bucket' : 'brick');
     const boom = res.special === 'kaboom' || res.special === 'fireworks';
-    b.shot = { team: p.team, shooter: p, points, two, outcome, make: res.made, power: res.power, need: res.need, hitRim: false, dunk: false, scored: false, boomAt: boom ? T * 0.42 : -1, whistled: false };
+    b.shot = { team: p.team, hoop: HOOP.idx, shooter: p, points, two, outcome, make: res.made, power: res.power, need: res.need, hitRim: false, dunk: false, scored: false, boomAt: boom ? T * 0.42 : -1, whistled: false };
     const trail = outcome === 'moonshot' ? '#fff3a0' : outcome === 'jackpot' ? '#ffd23f' : team.fire > 0 ? '#ff8a3d' : res.made && res.power >= res.need * 3 ? '#ff9ec7' : '#ffffff';
     b.setTrail(true, trail);
     team.stats.fga++;
@@ -826,13 +899,15 @@ export class Game {
   // ---- dunks --------------------------------------------------------------
 
   startDunk(p) {
+    const HOOP = this.hoopOf(p.team);
     let ux = p.pos.x - HOOP.x;
     let uz = p.pos.z - HOOP.z;
     let l = Math.hypot(ux, uz) || 1;
     ux /= l;
     uz /= l;
-    if (uz < 0.3) {
-      uz = 0.3;
+    // Always come in from the court side of the rim.
+    if (uz * HOOP.dir < 0.3) {
+      uz = 0.3 * HOOP.dir;
       l = Math.hypot(ux, uz);
       ux /= l;
       uz /= l;
@@ -842,7 +917,7 @@ export class Game {
     const dist = Math.hypot(tx - p.pos.x, tz - p.pos.z);
     // Peak so the ball in hand ends up just above the rim.
     const peak = HOOP.y + 0.45 - HEIGHTS.slam;
-    p.action = { type: 'dunk', t: 0, dur: 0.34 + dist * 0.1, fx: p.pos.x, fz: p.pos.z, tx, tz, ux, uz, peak, slammed: false, spinDunk: Math.random() < 0.35 };
+    p.action = { type: 'dunk', t: 0, dur: 0.34 + dist * 0.1, fx: p.pos.x, fz: p.pos.z, tx, tz, ux, uz, peak, hoop: HOOP, slammed: false, spinDunk: Math.random() < 0.35 };
     p.launch = 1;
     p.facing = Math.atan2(-ux, -uz);
     p.faceTarget = p.facing;
@@ -875,6 +950,7 @@ export class Game {
       return;
     }
     const make = Math.random() < 0.94 - 0.45 * this.contest(p);
+    const HOOP = a.hoop;
     p.hasBall = false;
     p.cool.grab = 0.5;
     b.holder = null;
@@ -882,9 +958,9 @@ export class Game {
       b.state = 'shot';
       b.launch(b.pos.clone(), new THREE.Vector3(HOOP.x, HOOP.y - 0.1, HOOP.z), 0.13);
       b.rimOn = false;
-      b.shot = { team: p.team, shooter: p, points: 1, outcome: 'dunk', make: true, power: 1, need: 1, hitRim: false, dunk: true, scored: false, boomAt: -1 };
-      p.action = { type: 'hang', t: 0, dur: 0.45 };
-      this.court.hoop.bend(1);
+      b.shot = { team: p.team, hoop: HOOP.idx, shooter: p, points: 1, outcome: 'dunk', make: true, power: 1, need: 1, hitRim: false, dunk: true, scored: false, boomAt: -1 };
+      p.action = { type: 'hang', t: 0, dur: 0.45, dir: HOOP.dir };
+      this.court.hoops[HOOP.idx].bend(1);
       this.rig.shake(0.45);
       this.rig.punch(1);
       this.ui.flash('#ffffff', 0.55);
@@ -896,7 +972,7 @@ export class Game {
       b.rimOn = true;
       b.pos.set(HOOP.x + a.ux * 0.2, HOOP.y + 0.25, HOOP.z + a.uz * 0.2);
       b.vel.set(a.ux * rand(2, 3.5) + rand(-1, 1), rand(3, 4.5), a.uz * rand(2, 3.5));
-      this.court.hoop.rattle();
+      this.court.hoops[HOOP.idx].rattle();
       this.audio.rim(4);
       this.resetClockOnGrab = true;
       p.setExpression('sad', 1.2);
@@ -1027,8 +1103,10 @@ export class Game {
     for (const q of this.opponents(shooter)) {
       if (jumpShot && !q.human) continue;
       const dh = Math.hypot(q.pos.x - ball.x, q.pos.z - ball.z);
-      const range = q.human ? DEFENSE.blockRange : 0.95;
-      if (q.airborne && q.y + HEIGHTS.handsUp >= ball.y - DEFENSE.blockHeight && dh <= range) return q;
+      // The CPU needs better timing and position than you do.
+      const range = q.human ? DEFENSE.blockRange : 0.8;
+      const reach = q.human ? DEFENSE.blockHeight : 0.4;
+      if (q.airborne && q.y + HEIGHTS.handsUp >= ball.y - reach && dh <= range) return q;
     }
     const c = this.controlled;
     if (!c || c.team === shooter.team || this.humanTeam < 0) return null;
@@ -1065,6 +1143,7 @@ export class Game {
     if (!p.hasBall || p.cool.juke > 0 || p.airborne) return;
     if (p.action && p.action.type !== 'hold') return;
     p.cool.juke = 1.0;
+    const HOOP = this.hoopOf(p.team);
     let ux = HOOP.x - p.pos.x;
     let uz = HOOP.z - p.pos.z;
     const ul = Math.hypot(ux, uz) || 1;
@@ -1130,7 +1209,7 @@ export class Game {
     const d = Math.hypot(r.pos.x - p.pos.x, r.pos.z - p.pos.z);
     const T = clamp(d / 15, 0.16, 0.65);
     const tx = clamp(r.pos.x + r.vel.x * T * 0.7, -7.2, 7.2);
-    const tz = clamp(r.pos.z + r.vel.z * T * 0.7, 0.4, 13.8);
+    const tz = clamp(r.pos.z + r.vel.z * T * 0.7, 0.4, BOUNDS.z1 - 0.8);
     const f = p.forward();
     const b = this.ball;
     p.hasBall = false;
@@ -1145,12 +1224,23 @@ export class Game {
     return true;
   }
 
+  // No opponent close to the line a pass from a to b would travel.
+  laneClear(a, b, margin = 1.2) {
+    const dx = b.pos.x - a.pos.x;
+    const dz = b.pos.z - a.pos.z;
+    const l2 = dx * dx + dz * dz || 1;
+    return this.opponents(a).every((q) => {
+      const t = clamp(((q.pos.x - a.pos.x) * dx + (q.pos.z - a.pos.z) * dz) / l2, 0.1, 1);
+      return Math.hypot(a.pos.x + dx * t - q.pos.x, a.pos.z + dz * t - q.pos.z) > margin;
+    });
+  }
+
   openestMate(p, beyondOnly) {
     let best = null;
     let bo = -1;
     for (const m of this.teams[p.team].players) {
       if (m === p) continue;
-      if (beyondOnly && !isBeyondArc(m.pos.x, m.pos.z)) continue;
+      if (beyondOnly && !isBeyondArc(m.pos.x, m.pos.z, this.hoopOf(p.team))) continue;
       let open = 9;
       for (const q of this.opponents(p)) open = Math.min(open, Math.hypot(q.pos.x - m.pos.x, q.pos.z - m.pos.z));
       if (open > bo) {
@@ -1238,7 +1328,7 @@ export class Game {
     for (const e of events) {
       if (e.type === 'rim') {
         this.audio.rim(e.power);
-        this.court.hoop.rattle();
+        this.court.hoops[e.hoop].rattle();
         if (b.shot) b.shot.hitRim = true;
         this.resetClockOnGrab = true;
       } else if (e.type === 'board') {
@@ -1247,7 +1337,7 @@ export class Game {
       } else if (e.type === 'floor') {
         this.audio.bounce(e.power);
       } else if (e.type === 'score') {
-        this.onScore();
+        this.onScore(e.hoop);
       }
     }
 
@@ -1261,6 +1351,7 @@ export class Game {
         s.whistled = true;
         this.audio.whistleDown();
       }
+      const HOOP = HOOPS[s?.hoop ?? 0];
       // Drama: a game-winning make slows down as it reaches the rim.
       if (s && s.make && !s.dunk && !s.drama && b.vel.y < 0 && this.teams[s.team].score + s.points >= this.target) {
         if (b.pos.distanceTo(tmp.set(HOOP.x, HOOP.y, HOOP.z)) < 2.2) {
@@ -1328,10 +1419,11 @@ export class Game {
     }
   }
 
-  onScore() {
+  onScore(hoop) {
     const b = this.ball;
     const s = b.shot;
-    if (!s || s.scored || this.phase !== 'live') return;
+    if (!s || s.scored || this.phase !== 'live' || hoop !== s.hoop) return;
+    const HOOP = HOOPS[s.hoop];
     s.scored = true;
     const team = this.teams[s.team];
     const other = this.teams[1 - s.team];
@@ -1341,15 +1433,15 @@ export class Game {
     if (s.dunk) team.stats.dunks++;
     b.state = 'dead';
     b.setTrail(false);
-    this.court.hoop.swish(s.dunk ? 1.4 : 1);
+    this.court.hoops[s.hoop].swish(s.dunk ? 1.4 : 1);
 
     const LABELS = { moonshot: 'MOONSHOT!', jackpot: 'JACKPOT!', fireworks: 'FIREWORKS!' };
     let label = s.dunk ? 'SLAM!' : LABELS[s.outcome] || 'BUCKET!';
     if (s.outcome === 'bucket' && !s.hitRim) label = s.two ? 'SPLASH!' : 'SWISH!';
     if (s.outcome === 'bucket' && s.power >= s.need * 3) label = 'OVERKILL!';
     // Below and in front of the rim so they never cover the score bug.
-    this.ui.popup(label, tmp.set(HOOP.x, 2.2, HOOP.z + 1.2), 'q-hype');
-    this.ui.popup(`+${s.points}`, tmp.set(HOOP.x, 1.1, HOOP.z + 1.9), `q-points t${s.team}`);
+    this.ui.popup(label, tmp.set(HOOP.x, 2.2, HOOP.z + HOOP.dir * 1.2), 'q-hype');
+    this.ui.popup(`+${s.points}`, tmp.set(HOOP.x, 1.1, HOOP.z + HOOP.dir * 1.9), `q-points t${s.team}`);
     const colors = [team.colors.jersey, team.colors.trim, '#ffffff', '#8fcff0', '#9be0a8'];
     const rim = new THREE.Vector3(HOOP.x, HOOP.y - 0.3, HOOP.z);
     this.fx.confetti(rim, colors, s.points >= 2 || s.dunk ? 1.3 : 0.8);

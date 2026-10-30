@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COURT, clamp, damp } from './config.js';
+import { COURT, HOOPS, clamp, damp } from './config.js';
 
 // A diorama camera. In landscape it sits off the left sideline, so the hoop
 // is on the left and shots arc across the screen; in portrait it swings
@@ -21,11 +21,16 @@ const PORTRAIT = {
 };
 
 const v = new THREE.Vector3();
-const HOOP_PTS = [
-  new THREE.Vector3(-COURT.board.halfW, COURT.board.top + 0.2, COURT.board.z),
-  new THREE.Vector3(COURT.board.halfW, COURT.board.top + 0.2, COURT.board.z),
-  new THREE.Vector3(0, 0, COURT.hoop.z),
-];
+// Points that keep a hoop in frame: the top corners of its board and the
+// floor under the rim.
+const HOOP_PTS = HOOPS.map((h) => [
+  new THREE.Vector3(-COURT.board.halfW, COURT.board.top + 0.2, h.board),
+  new THREE.Vector3(COURT.board.halfW, COURT.board.top + 0.2, h.board),
+  new THREE.Vector3(0, 0, h.z),
+]);
+// On a full court the hoop only pulls the framing this far from the play;
+// further away the camera just looks towards it.
+const HOOP_REACH = 11;
 
 export class CameraRig {
   constructor(camera) {
@@ -96,12 +101,23 @@ export class CameraRig {
     return hi;
   }
 
-  // focus: points that should stay on screen (ball, your player...).
-  update(dt, focus, t) {
+  // focus: points that should stay on screen (ball, your player...);
+  // hoop: the hoop being attacked; full: the play uses the whole court.
+  update(dt, focus, t, hoop = HOOPS[0], full = false) {
     const cfg = this.portrait ? PORTRAIT : LANDSCAPE;
-    const yaw = cfg.yaw + (this.menu ? Math.sin(t * 0.12) * 0.25 : 0);
-    const cp = Math.cos(cfg.pitch);
-    this.dir.set(-Math.sin(yaw) * cp, Math.sin(cfg.pitch), Math.cos(yaw) * cp);
+    let yaw = cfg.yaw + (this.menu ? Math.sin(t * 0.12) * 0.25 : 0);
+    let pitch = cfg.pitch;
+    // Portrait, full court: the camera stays at the far end (so up on the
+    // stick never flips), and tips over to look down from above as the play
+    // comes towards it, so the near hoop isn't hidden.
+    if (this.portrait && full && !this.menu) {
+      const k = clamp((this.look.z - 13) / 9, 0, 1);
+      const e = k * k * (3 - 2 * k);
+      pitch += e * 0.4;
+      yaw -= e * 0.22;
+    }
+    const cp = Math.cos(pitch);
+    this.dir.set(-Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp);
     this.forward = { x: Math.sin(yaw), z: -Math.cos(yaw) };
     this.right = { x: Math.cos(yaw), z: Math.sin(yaw) };
 
@@ -124,14 +140,23 @@ export class CameraRig {
     const n = Math.max(1, focus.length);
     cx = focus.length ? cx / n : 0;
     cz = focus.length ? cz / n : 5;
-    // Lean the look point towards the hoop so both stay comfortable.
+    // Lean the look point towards the hoop so both stay comfortable; far
+    // from it, lean only part of the way.
+    const toHoop = hoop.z - cz;
+    const near = Math.abs(toHoop) < HOOP_REACH;
     cx = clamp(cx * 0.75, -6, 6);
-    cz = clamp(cz * 0.7 + COURT.hoop.z * 0.3, 1, 11);
+    cz = near ? cz * 0.7 + hoop.z * 0.3 : cz + Math.sign(toHoop) * 2;
+    cz = clamp(cz, 1, full ? COURT.length - 1 : 11);
     this.target.set(cx, 1.1, cz);
     this.pts.length = 0;
     const h = cfg.minHalf;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.pts.push(new THREE.Vector3(cx + sx * h, 0, cz + sz * h));
-    for (const p of HOOP_PTS) this.pts.push(p);
+    if (near) for (const p of HOOP_PTS[hoop.idx]) this.pts.push(p);
+    else {
+      // Show the court ahead, towards the hoop.
+      const az = cz + Math.sign(toHoop) * (h + 3.5);
+      this.pts.push(new THREE.Vector3(cx, 0, az), new THREE.Vector3(cx, 2.5, az));
+    }
     for (const p of focus) {
       for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) this.pts.push(new THREE.Vector3(p.x + dx, p.y, p.z + dz));
       this.pts.push(new THREE.Vector3(p.x, p.y + 2.5, p.z));

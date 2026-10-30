@@ -1,6 +1,6 @@
 # Tiny Hoops
 
-A tiny, slightly weird basketball game for the browser, on phone or desktop. Blocky animal villagers play 1 on 1 or 3 on 3 on one half of a full-size court on a floating island, and every jump shot is a slot machine.
+A tiny, slightly weird basketball game for the browser, on phone or desktop. Blocky animal villagers play 1 on 1 on half a court or 3 on 3 on the whole thing, on a floating island, and every jump shot is a slot machine.
 
 It's built with [three.js](https://threejs.org) and plain ES modules. There's no build step and no asset files: the island, the animals, every pixel texture and every sound (music included) are generated in code.
 
@@ -66,11 +66,16 @@ The first level takes 5 bells and each one after that 3 more, so a game to 11 us
 
 **Heat and fire.** Every basket fills your heat bar (big overkills fill it faster). Fill it and you're on fire: flames show up on your reels as wild symbols for your next three shots, or until the other team scores.
 
-**Court events.** Every few possessions something odd happens for three possessions: moon gravity, big heads, a mega hoop, a bouncy court, or everybody gets the zoomies.
+**Court events.** Every few possessions something odd happens for three possessions: moon gravity, a mega hoop, a bouncy court, or everybody gets the zoomies.
 
 **Dunks** skip the reels entirely: get close and tap shoot. They can be blocked, though.
 
-**Rules (FIBA 3x3, simplified):** inside the arc is 1 point, beyond it 2. The shot clock is 12 seconds. After a made basket the other team checks the ball at the top. After a steal or a defensive rebound, take the ball back past the arc before you shoot.
+**The CPU** plays like a team, not a magnet. Defenders give a shooter room out past the arc and tighten up as they get into range, sag into the paint and help when someone beats their man, and backpedal slower than they run, so a quick first step can beat them. Each one has its own cushion. With the ball, the CPU probes round the arc, attacks the side away from its defender, backs out when the paint is clogged, takes open looks rather than deep heaves, and cuts backdoor when nobody's watching. In 3 on 3 it runs the floor, passes ahead only when the lane is clear, and gets back on defense instead of pressing.
+
+**Rules (FIBA 3x3, simplified):** inside the arc is 1 point, beyond it 2.
+
+- **1 on 1** is played on one half. The shot clock is 12 seconds. After a made basket the other team checks the ball at the top. After a steal or a defensive rebound, take the ball back past the arc before you shoot.
+- **3 on 3** uses the whole court. You attack the near hoop and the CPU the far one. The game starts at centre court; after a basket the other team inbounds under its own hoop and brings it up, with a 20-second shot clock. Steals and rebounds just go the other way.
 
 ## Controls
 
@@ -92,14 +97,14 @@ Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass. Movement is 
 | File | What's in it |
 |---|---|
 | `src/config.js` | Court dimensions, body size, difficulty levels, slot, steal and block tuning (`DEFENSE`), level thresholds (`LEVELS`), and `MODS` (the numbers court events change). Start here to tune the feel. |
-| `src/game.js` | Rules and flow: possessions, slot shots and jinxes, dunks, blocks, steals and ball shielding, jukes, passes, scoring, bells and levels, heat, court events, hit-stop and slow motion. |
+| `src/game.js` | Rules and flow: half and full court possessions, slot shots and jinxes, dunks, blocks, steals and ball shielding, jukes, passes, scoring, bells and levels, heat, court events, hit-stop and slow motion. |
 | `src/scoring.js` | The shot maths: hands, symbols, chips × mult, NEED targets, CPU reel stops. Pure functions, no DOM. |
 | `src/charms.js` | Every bonus, as data plus small hooks into the scoring, and the level-up offers. Add a bonus here. |
 | `src/slots.js`, `src/levelup.js` | The slot machine (reels, skill-stop with slip, the count-up) and the level-up pick. |
-| `src/ai.js` | CPU brains: shot choice by expected points (using the same reel odds), drives, help defence, rebounding, spacing. |
+| `src/ai.js` | CPU brains: shot choice by expected points (using the same reel odds), probing, drives and cuts, cushion and help defence, transition, rebounding, spacing. |
 | `src/player.js`, `src/animals.js` | Blocky animal players with outlines, tails, blinking faces and expressions; procedural animation (gait, stance, celebrations, squash and stretch). |
 | `src/court.js`, `src/voxel.js` | The floating island, full-size pixel-plank court with both hoops, bleachers and crowd, pond and waterfall, bunting, butterflies, trees, clouds and sky islands; the pixel-texture helpers they use. |
-| `src/ball.js`, `src/fx.js` | Cube-ball physics (rim, board, net, floor) and the voxel particle effects. |
-| `src/camera.js` | Diorama camera that frames the hoop, the ball and your player (and the whole court on the menu), with zoom punches and shake. |
+| `src/ball.js`, `src/fx.js` | Ball physics against both hoops (rim, board, net, floor) and the voxel particle effects. |
+| `src/camera.js` | Diorama camera that frames the hoop, the ball and your player (and the whole court on the menu), follows play the length of the court in 3 on 3, with zoom punches and shake. |
 | `src/input.js` | Keyboard, touch joystick/buttons and gamepad. |
 | `src/ui.js`, `src/audio.js`, `src/icons.js` | HUD (score, level bar, bonus tiles, button cues) and popups; synthesized sound effects, animal babble and the music loop; the 12×12 pixel icons. |

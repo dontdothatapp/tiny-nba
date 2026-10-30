@@ -1,18 +1,32 @@
 import * as THREE from 'three';
-import { COURT, BALL_R, BALL_WALLS, MODS, G, rand, rimR } from './config.js';
-import { pixelTexture, speckle, UNIT_BOX } from './voxel.js';
+import { COURT, HOOPS, BALL_R, BALL_WALLS, MODS, G, rand, rimR } from './config.js';
+import { pixelTexture, speckle } from './voxel.js';
 
-// A cube basketball: orange pixels with dark seams on every face.
+// A basketball: pebbly orange pixels wrapped round a sphere, with the seams
+// of the real thing (an equator, a meridian ring, and two curved seams).
 function ballTexture() {
-  return pixelTexture(8, 8, (g) => {
-    speckle(g, ['#f28a2e', '#ee8226', '#f5953a'], 31);
-    g.rect(0, 3, 8, 1, '#5a2a12');
-    g.rect(3, 0, 1, 8, '#5a2a12');
-    g.px(0, 0, '#d8701e');
-    g.px(7, 7, '#d8701e');
+  const W = 48;
+  const H = 24;
+  return pixelTexture(W, H, (g) => {
+    speckle(g, ['#f28a2e', '#ee8226', '#f5953a', '#f08428'], 31);
+    const seam = '#4a220e';
+    g.rect(0, H / 2 - 1, W, 1, seam);
+    g.rect(0, 0, 1, H, seam);
+    g.rect(W / 2, 0, 1, H, seam);
+    for (let x = 0; x < W; x++) {
+      // Each curved seam bows out between the meridians.
+      const k = Math.abs(Math.sin((x / W) * Math.PI * 2));
+      const y = Math.round(H / 2 - 1 - k * (H * 0.36));
+      g.px(x, y, seam);
+      g.px(x, H - 2 - (y - 0), seam);
+    }
+    // A soft highlight band near the top.
+    for (let x = 0; x < W; x += 3) g.px(x, 3, '#ffb070');
   });
 }
 
+const BALL_GEO = new THREE.SphereGeometry(0.5, 20, 14);
+const TRAIL_GEO = new THREE.SphereGeometry(0.5, 8, 6);
 const tmpAxis = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -20,11 +34,12 @@ const SIZE = BALL_R * 2.1;
 
 export class Ball {
   constructor() {
-    this.mesh = new THREE.Mesh(UNIT_BOX, new THREE.MeshLambertMaterial({ map: ballTexture() }));
+    this.mesh = new THREE.Mesh(BALL_GEO, new THREE.MeshLambertMaterial({ map: ballTexture() }));
     this.mesh.scale.setScalar(SIZE);
     this.mesh.castShadow = true;
-    const outline = new THREE.Mesh(UNIT_BOX, new THREE.MeshBasicMaterial({ color: '#3b2618', side: THREE.BackSide }));
-    outline.scale.setScalar(1.2);
+    // Inverted-hull outline, like the players.
+    const outline = new THREE.Mesh(BALL_GEO, new THREE.MeshBasicMaterial({ color: '#3b2618', side: THREE.BackSide }));
+    outline.scale.setScalar(1.16);
     this.mesh.add(outline);
     this.pos = new THREE.Vector3(0, 1, 5);
     this.prev = new THREE.Vector3();
@@ -46,7 +61,7 @@ export class Ball {
     this.trail = [];
     this.trailGroup = new THREE.Group();
     for (let i = 0; i < 16; i++) {
-      const m = new THREE.Mesh(UNIT_BOX, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
+      const m = new THREE.Mesh(TRAIL_GEO, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
       this.trailGroup.add(m);
       this.trail.push({ mesh: m, life: 0 });
     }
@@ -79,9 +94,13 @@ export class Ball {
     if (this.state === 'held') return events;
     const n = 4;
     const h = dt / n;
-    const { hoop, rimTube, board } = COURT;
+    const { rimTube, board } = COURT;
     const R = rimR();
     const g = G * MODS.gravity;
+    // Only the hoop at this end of the court can be touched.
+    const hoop = this.pos.z < COURT.length / 2 ? HOOPS[0] : HOOPS[1];
+    // Distance in front of the backboard, towards the court.
+    const L = (z) => (z - hoop.board) * hoop.dir;
     for (let i = 0; i < n; i++) {
       this.prev.copy(this.pos);
       this.vel.y -= g * h;
@@ -101,7 +120,7 @@ export class Ball {
       }
 
       if (this.prev.y >= hoop.y && this.pos.y < hoop.y && hd < R - BALL_R * 0.3 && this.vel.y < 0) {
-        events.push({ type: 'score' });
+        events.push({ type: 'score', hoop: hoop.idx });
       }
 
       if (this.rimOn && hd > 1e-4) {
@@ -125,33 +144,37 @@ export class Ball {
             this.vel.z -= (1 + e) * vn * nz;
             this.vel.x += rand(-0.7, 0.7);
             this.vel.z += rand(-0.7, 0.7);
-            if (this.rimCool <= 0) events.push({ type: 'rim', power: -vn });
+            if (this.rimCool <= 0) events.push({ type: 'rim', power: -vn, hoop: hoop.idx });
             this.rimCool = 0.08;
           }
         }
       }
 
-      // Backboard front face, back face and top edge.
+      // Backboard front face, back face and top edge (in the board's own
+      // frame, where + is towards the court).
       const inX = Math.abs(this.pos.x - hoop.x) < board.halfW + BALL_R * 0.4;
       const inY = this.pos.y > board.bottom - BALL_R * 0.4 && this.pos.y < board.top + BALL_R * 0.4;
-      const front = board.z + BALL_R;
-      const back = board.z - 0.1 - BALL_R;
+      const front = BALL_R;
+      const back = -0.1 - BALL_R;
+      const lz = L(this.pos.z);
+      const lp = L(this.prev.z);
+      const vz = this.vel.z * hoop.dir;
       if (inX && inY) {
-        if (this.prev.z >= front - 1e-3 && this.pos.z < front && this.vel.z < 0) {
-          this.pos.z = front;
+        if (lp >= front - 1e-3 && lz < front && vz < 0) {
+          this.pos.z = hoop.board + front * hoop.dir;
           this.vel.z = -this.vel.z * 0.62;
           this.vel.x *= 0.9;
-          if (this.boardCool <= 0) events.push({ type: 'board', power: -this.vel.z });
+          if (this.boardCool <= 0) events.push({ type: 'board', power: Math.abs(this.vel.z), hoop: hoop.idx });
           this.boardCool = 0.1;
-        } else if (this.prev.z <= back + 1e-3 && this.pos.z > back && this.vel.z > 0) {
-          this.pos.z = back;
+        } else if (lp <= back + 1e-3 && lz > back && vz > 0) {
+          this.pos.z = hoop.board + back * hoop.dir;
           this.vel.z = -this.vel.z * 0.5;
         }
       }
-      if (inX && this.pos.z < front && this.pos.z > back && this.prev.y >= board.top + BALL_R && this.pos.y < board.top + BALL_R) {
+      if (inX && lz < front && lz > back && this.prev.y >= board.top + BALL_R && this.pos.y < board.top + BALL_R) {
         this.pos.y = board.top + BALL_R;
         this.vel.y = Math.abs(this.vel.y) * 0.45;
-        this.vel.z += Math.random() < 0.6 ? 2 : -2;
+        this.vel.z += (Math.random() < 0.6 ? 2 : -2) * hoop.dir;
       }
 
       if (this.pos.y < BALL_R) {
@@ -194,7 +217,7 @@ export class Ball {
     if (slow && this.pos.y > 2.3) this.stuckT += dt;
     else this.stuckT = 0;
     if (this.stuckT > 0.6) {
-      this.vel.set(rand(-1.5, 1.5), 1.5, 2.5);
+      this.vel.set(rand(-1.5, 1.5), 1.5, this.pos.z < COURT.length / 2 ? 2.5 : -2.5);
       this.stuckT = 0;
     }
     return events;
