@@ -173,6 +173,7 @@ async function boot() {
     game.paused = false;
     show('play');
     audio.whistle();
+    audio.call('TIP OFF');
     game.start({ mode: settings.mode, difficulty: settings.difficulty, target: settings.target, demo: false });
   }
 

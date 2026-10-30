@@ -1,0 +1,11 @@
+{
+  "name": "tiny-hoops",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sounds": "node --env-file=.env.local tools/make-sounds.js"
+  },
+  "devDependencies": {
+    "@elevenlabs/elevenlabs-js": "^2.75.0"
+  }
+}

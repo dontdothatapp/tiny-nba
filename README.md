@@ -2,7 +2,7 @@
 
 A tiny, slightly weird basketball game for the browser, on phone or desktop. Blocky animal villagers play 1 on 1 on half a court or 3 on 3 on the whole thing, on a floating island, and every jump shot is a slot machine.
 
-It's built with [three.js](https://threejs.org) and plain ES modules. There's no build step and no asset files: the island, the animals, every pixel texture and every sound (music included) are generated in code.
+It's built with [three.js](https://threejs.org) and plain ES modules. There's no build step: the island, the animals and every pixel texture are generated in code. The sounds (music, ambience, crowd, effects, player voices and an announcer) were made with [ElevenLabs](https://elevenlabs.io) and live in `sounds/`.
 
 ## Run it
 
@@ -16,6 +16,23 @@ python3 -m http.server 8000
 Then open http://localhost:8000. To play on your phone, open the same address using your computer's LAN IP.
 
 Any static host works as-is, GitHub Pages included ("Deploy from a branch", root folder).
+
+## Sounds
+
+Every sound is an MP3 in `sounds/`, made with ElevenLabs by `tools/make-sounds.js`: an announcer ("Nothing but net!", "Rejected!"), crowd reactions, ball and court effects, the players' babble, yays and oofs, the slot machine and menu sounds, an island ambience loop and a 90-second music loop. Sounds that repeat a lot, like dribbles, rim hits and squeaks, have two or three takes that the game picks between at random. The game levels every clip to the same loudness as it loads, and while a clip is still loading (or if one was never made) it plays the old WebAudio synth version instead.
+
+**Review them** at http://localhost:8000/sounds/ while the game is being served. Every sound is listed with where you hear it and the prompt that made it. Mark any you don't like and the page builds the command to remake them.
+
+To make or remake sounds you need Node 20.6+ and an ElevenLabs API key in `.env.local`. That file is gitignored, and the key never goes into the page. To sign in and save a key there, run `npx -y @elevenlabs/cli@latest onboard init`. Then:
+
+```sh
+npm install
+npm run sounds                          # make whatever is missing
+npm run sounds -- vo-bucket sfx-cheer   # remake just these
+npm run sounds -- --all                 # remake everything (about 2,000 credits)
+```
+
+To change a sound, edit its prompt in the list at the top of `tools/make-sounds.js` and remake it. The same list holds the announcer's voice, and how loud each sound plays in the game is set in `src/audio.js`.
 
 ## How it plays
 
@@ -107,4 +124,5 @@ Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass. Movement is 
 | `src/ball.js`, `src/fx.js` | Ball physics against both hoops (rim, board, net, floor) and the voxel particle effects. |
 | `src/camera.js` | Diorama camera that frames the hoop, the ball and your player (and the whole court on the menu), follows play the length of the court in 3 on 3, with zoom punches and shake. |
 | `src/input.js` | Keyboard, touch joystick/buttons and gamepad. |
-| `src/ui.js`, `src/audio.js`, `src/icons.js` | HUD (score, level bar, bonus tiles, button cues) and popups; synthesized sound effects, animal babble and the music loop; the 12×12 pixel icons. |
+| `src/ui.js`, `src/audio.js`, `src/icons.js` | HUD (score, level bar, bonus tiles, button cues) and popups; loading, levelling and playing every sound, the music and ambience loops, and the synth stand-ins; the 12×12 pixel icons. |
+| `tools/make-sounds.js`, `sounds/` | Every sound's prompt, and the script that makes them with ElevenLabs (`npm run sounds`); the MP3s, their index and the review page. |

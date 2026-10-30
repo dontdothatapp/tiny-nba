@@ -1,0 +1,750 @@
+{
+  "clips": [
+    {
+      "id": "vo-tip-off",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "TIP OFF",
+      "use": "You press Play",
+      "prompt": "[excited] Welcome to Tiny Hoops! Let's play some ball!",
+      "files": [
+        "vo-tip-off.mp3"
+      ]
+    },
+    {
+      "id": "vo-bucket",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "BUCKET!",
+      "use": "A basket off the rim",
+      "prompt": "[excited] Bucket!",
+      "files": [
+        "vo-bucket.mp3"
+      ]
+    },
+    {
+      "id": "vo-swish",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "SWISH!",
+      "use": "A clean 1-pointer",
+      "prompt": "[excited] Nothing but net!",
+      "files": [
+        "vo-swish.mp3"
+      ]
+    },
+    {
+      "id": "vo-splash",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "SPLASH!",
+      "use": "A clean 2-pointer",
+      "prompt": "[excited] Splash! From downtown!",
+      "files": [
+        "vo-splash.mp3"
+      ]
+    },
+    {
+      "id": "vo-overkill",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "OVERKILL!",
+      "use": "Beating the NEED three times over",
+      "prompt": "[shouting] Overkill!",
+      "files": [
+        "vo-overkill.mp3"
+      ]
+    },
+    {
+      "id": "vo-slam",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "SLAM!",
+      "use": "A dunk",
+      "prompt": "[shouting] Slam dunk!",
+      "files": [
+        "vo-slam.mp3"
+      ]
+    },
+    {
+      "id": "vo-moonshot",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "MOONSHOT!",
+      "use": "Three stars",
+      "prompt": "[excited] Moonshot! To the moon!",
+      "files": [
+        "vo-moonshot.mp3"
+      ]
+    },
+    {
+      "id": "vo-jackpot",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "JACKPOT!",
+      "use": "Three bells",
+      "prompt": "[shouting] Jackpot!",
+      "files": [
+        "vo-jackpot.mp3"
+      ]
+    },
+    {
+      "id": "vo-fireworks",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "FIREWORKS!",
+      "use": "A Fireworks bonus shot",
+      "prompt": "[excited] Fireworks!",
+      "files": [
+        "vo-fireworks.mp3"
+      ]
+    },
+    {
+      "id": "vo-kaboom",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "KABOOM!",
+      "use": "Two bombs blow the ball up",
+      "prompt": "[shouting] Kaboom!",
+      "files": [
+        "vo-kaboom.mp3"
+      ]
+    },
+    {
+      "id": "vo-blocked",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "BLOCKED!",
+      "use": "A blocked shot",
+      "prompt": "[shouting] Blocked!",
+      "files": [
+        "vo-blocked.mp3"
+      ]
+    },
+    {
+      "id": "vo-rejected",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "REJECTED!",
+      "use": "A blocked dunk",
+      "prompt": "[shouting] Rejected!",
+      "files": [
+        "vo-rejected.mp3"
+      ]
+    },
+    {
+      "id": "vo-stolen",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "STOLEN!",
+      "use": "A steal",
+      "prompt": "[excited] Stolen!",
+      "files": [
+        "vo-stolen.mp3"
+      ]
+    },
+    {
+      "id": "vo-picked-off",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "PICKED OFF!",
+      "use": "An intercepted pass",
+      "prompt": "[excited] Picked off!",
+      "files": [
+        "vo-picked-off.mp3"
+      ]
+    },
+    {
+      "id": "vo-ankles",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "ANKLES!",
+      "use": "A juke drops a defender",
+      "prompt": "[laughs] Oh, the ankles!",
+      "files": [
+        "vo-ankles.mp3"
+      ]
+    },
+    {
+      "id": "vo-fire-you",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "YOU'RE ON FIRE",
+      "use": "You catch fire",
+      "prompt": "[shouting] You're on fire!",
+      "files": [
+        "vo-fire-you.mp3"
+      ]
+    },
+    {
+      "id": "vo-fire-cpu",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "CPU ON FIRE",
+      "use": "The CPU catches fire",
+      "prompt": "[nervous] Uh oh... they're on fire.",
+      "files": [
+        "vo-fire-cpu.mp3"
+      ]
+    },
+    {
+      "id": "vo-level-up",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "LEVEL UP!",
+      "use": "Your level bar fills",
+      "prompt": "[excited] Level up!",
+      "files": [
+        "vo-level-up.mp3"
+      ]
+    },
+    {
+      "id": "vo-moon-gravity",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "MOON GRAVITY",
+      "use": "Court event",
+      "prompt": "[excited] Moon gravity! Things are getting floaty.",
+      "files": [
+        "vo-moon-gravity.mp3"
+      ]
+    },
+    {
+      "id": "vo-mega-hoop",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "MEGA HOOP",
+      "use": "Court event",
+      "prompt": "[excited] Mega hoop!",
+      "files": [
+        "vo-mega-hoop.mp3"
+      ]
+    },
+    {
+      "id": "vo-bouncy-court",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "BOUNCY COURT",
+      "use": "Court event",
+      "prompt": "[laughs] Bouncy court!",
+      "files": [
+        "vo-bouncy-court.mp3"
+      ]
+    },
+    {
+      "id": "vo-zoomies",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "ZOOMIES",
+      "use": "Court event",
+      "prompt": "[excited] Zoomies! Everybody's fast now!",
+      "files": [
+        "vo-zoomies.mp3"
+      ]
+    },
+    {
+      "id": "vo-shot-clock",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "SHOT CLOCK",
+      "use": "The shot clock runs out",
+      "prompt": "[sighs] Shot clock violation.",
+      "files": [
+        "vo-shot-clock.mp3"
+      ]
+    },
+    {
+      "id": "vo-you-win",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "YOU WIN",
+      "use": "You win",
+      "prompt": "[excited] And that's the game! You win!",
+      "files": [
+        "vo-you-win.mp3"
+      ]
+    },
+    {
+      "id": "vo-cpu-wins",
+      "group": "Announcer",
+      "kind": "call",
+      "key": "CPU WINS",
+      "use": "The CPU wins",
+      "prompt": "[sighs] And that's the game. The CPU takes it.",
+      "files": [
+        "vo-cpu-wins.mp3"
+      ]
+    },
+    {
+      "id": "sfx-cheer",
+      "group": "Crowd",
+      "kind": "sound",
+      "key": "cheer",
+      "use": "Your baskets, steals, blocks and jinxes",
+      "prompt": "Small, happy cartoon crowd in wooden bleachers cheering and clapping after a nice basket, outdoor court",
+      "files": [
+        "sfx-cheer.mp3"
+      ]
+    },
+    {
+      "id": "sfx-cheer-big",
+      "group": "Crowd",
+      "kind": "sound",
+      "key": "cheer-big",
+      "use": "Your dunks and 2-pointers",
+      "prompt": "Small crowd in wooden bleachers erupting into a big excited roar with whistles and clapping after a slam dunk, outdoor court",
+      "files": [
+        "sfx-cheer-big.mp3"
+      ]
+    },
+    {
+      "id": "sfx-ooh",
+      "group": "Crowd",
+      "kind": "sound",
+      "key": "ooh",
+      "use": "Blocks and ankle-breakers",
+      "prompt": "Small crowd going \"ooooh!\" in surprise at a flashy move, outdoor court",
+      "files": [
+        "sfx-ooh.mp3"
+      ]
+    },
+    {
+      "id": "sfx-groan",
+      "group": "Crowd",
+      "kind": "sound",
+      "key": "groan",
+      "use": "The CPU scores or steals",
+      "prompt": "Small crowd groaning \"awww\" in disappointment, outdoor court",
+      "files": [
+        "sfx-groan.mp3"
+      ]
+    },
+    {
+      "id": "sfx-ambience",
+      "group": "Crowd",
+      "kind": "sound",
+      "key": "ambience",
+      "use": "Loops under everything",
+      "prompt": "Calm outdoor ambience on a small grassy island: gentle breeze, distant songbirds, a small waterfall trickling, a faint relaxed crowd murmuring in the bleachers",
+      "files": [
+        "sfx-ambience.mp3"
+      ]
+    },
+    {
+      "id": "sfx-dribble",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "dribble",
+      "use": "Dribbling and loose-ball bounces",
+      "prompt": "A basketball bouncing once on a hardwood gym floor, a loud, punchy close-up thump",
+      "files": [
+        "sfx-dribble-1.mp3",
+        "sfx-dribble-2.mp3",
+        "sfx-dribble-3.mp3"
+      ]
+    },
+    {
+      "id": "sfx-rim",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "rim",
+      "use": "The ball hits the rim",
+      "prompt": "Basketball hitting the metal rim of a hoop, a short ringing clang",
+      "files": [
+        "sfx-rim-1.mp3",
+        "sfx-rim-2.mp3"
+      ]
+    },
+    {
+      "id": "sfx-board",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "board",
+      "use": "The ball hits the backboard",
+      "prompt": "Basketball banging hard off a wooden backboard, a loud thud with a rattle",
+      "files": [
+        "sfx-board.mp3"
+      ]
+    },
+    {
+      "id": "sfx-swish",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "swish",
+      "use": "Every basket",
+      "prompt": "Basketball dropping cleanly through a nylon net, a crisp swish",
+      "files": [
+        "sfx-swish-1.mp3",
+        "sfx-swish-2.mp3"
+      ]
+    },
+    {
+      "id": "sfx-dunk",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "dunk",
+      "use": "A dunk",
+      "prompt": "Basketball slammed through a hoop, rim rattling hard and the backboard shaking",
+      "files": [
+        "sfx-dunk.mp3"
+      ]
+    },
+    {
+      "id": "sfx-release",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "release",
+      "use": "A shot leaves the hands",
+      "prompt": "Quick soft whoosh of a basketball leaving the hands on a jump shot",
+      "files": [
+        "sfx-release.mp3"
+      ]
+    },
+    {
+      "id": "sfx-pass",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "pass",
+      "use": "A pass (3 on 3)",
+      "prompt": "Basketball whooshing through the air on a fast chest pass",
+      "files": [
+        "sfx-pass.mp3"
+      ]
+    },
+    {
+      "id": "sfx-catch",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "catch",
+      "use": "A pass or rebound is caught",
+      "prompt": "Basketball caught in two hands with a soft slap",
+      "files": [
+        "sfx-catch.mp3"
+      ]
+    },
+    {
+      "id": "sfx-steal",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "steal",
+      "use": "A steal",
+      "prompt": "Quick hand swipe and slap as a basketball is poked away, cartoon",
+      "files": [
+        "sfx-steal.mp3"
+      ]
+    },
+    {
+      "id": "sfx-whiff",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "whiff",
+      "use": "A missed steal",
+      "prompt": "Fast hand swipe through empty air, a short whoosh",
+      "files": [
+        "sfx-whiff.mp3"
+      ]
+    },
+    {
+      "id": "sfx-block",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "block",
+      "use": "A block",
+      "prompt": "A hand slapping a basketball away in mid-air, a loud, sharp, punchy smack",
+      "files": [
+        "sfx-block.mp3"
+      ]
+    },
+    {
+      "id": "sfx-squeak",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "squeak",
+      "use": "A juke",
+      "prompt": "One loud, sharp basketball sneaker squeak on a gym floor, close up",
+      "files": [
+        "sfx-squeak-1.mp3",
+        "sfx-squeak-2.mp3",
+        "sfx-squeak-3.mp3"
+      ]
+    },
+    {
+      "id": "sfx-whistle",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "whistle",
+      "use": "Tip-off",
+      "prompt": "Referee's whistle, one short sharp blast",
+      "files": [
+        "sfx-whistle.mp3"
+      ]
+    },
+    {
+      "id": "sfx-buzzer",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "buzzer",
+      "use": "Shot clock and end of the game",
+      "prompt": "Basketball arena buzzer, one short loud honk",
+      "files": [
+        "sfx-buzzer.mp3"
+      ]
+    },
+    {
+      "id": "sfx-boom",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "boom",
+      "use": "Two bombs blow the ball up",
+      "prompt": "Cute cartoon explosion, a punchy poof with sparkles and confetti",
+      "files": [
+        "sfx-boom.mp3"
+      ]
+    },
+    {
+      "id": "sfx-slide-up",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "slide-up",
+      "use": "A moonshot goes up",
+      "prompt": "Cartoon slide whistle rising up",
+      "files": [
+        "sfx-slide-up.mp3"
+      ]
+    },
+    {
+      "id": "sfx-slide-down",
+      "group": "Ball and court",
+      "kind": "sound",
+      "key": "slide-down",
+      "use": "A moonshot comes down",
+      "prompt": "Cartoon slide whistle falling down",
+      "files": [
+        "sfx-slide-down.mp3"
+      ]
+    },
+    {
+      "id": "sfx-hop",
+      "group": "Players",
+      "kind": "sound",
+      "key": "hop",
+      "use": "Jumping to shoot or dunk",
+      "prompt": "Tiny cartoon character jump, a quick light springy 'boop'",
+      "files": [
+        "sfx-hop.mp3"
+      ]
+    },
+    {
+      "id": "sfx-boing",
+      "group": "Players",
+      "kind": "sound",
+      "key": "boing",
+      "use": "Block jumps on the bouncy court",
+      "prompt": "Cartoon spring boing, bouncy and silly",
+      "files": [
+        "sfx-boing.mp3"
+      ]
+    },
+    {
+      "id": "sfx-babble",
+      "group": "Players",
+      "kind": "sound",
+      "key": "babble",
+      "use": "Banners like YOUR BALL, and a jinx",
+      "prompt": "Cute little cartoon animal villager talking quick high-pitched gibberish, like a cozy life-sim game character, no real words",
+      "files": [
+        "sfx-babble-1.mp3",
+        "sfx-babble-2.mp3",
+        "sfx-babble-3.mp3"
+      ]
+    },
+    {
+      "id": "sfx-giggle",
+      "group": "Players",
+      "kind": "sound",
+      "key": "giggle",
+      "use": "A jinx lands",
+      "prompt": "Cute little cartoon animal giggling mischievously, 'hehehe'",
+      "files": [
+        "sfx-giggle.mp3"
+      ]
+    },
+    {
+      "id": "sfx-yay",
+      "group": "Players",
+      "kind": "sound",
+      "key": "yay",
+      "use": "The shooter celebrates a basket",
+      "prompt": "Cute little cartoon animal cheering 'yay!' happily",
+      "files": [
+        "sfx-yay-1.mp3",
+        "sfx-yay-2.mp3"
+      ]
+    },
+    {
+      "id": "sfx-oof",
+      "group": "Players",
+      "kind": "sound",
+      "key": "oof",
+      "use": "Ankles broken, ball blown up",
+      "prompt": "Cute little cartoon animal going 'oof!' as it stumbles",
+      "files": [
+        "sfx-oof.mp3"
+      ]
+    },
+    {
+      "id": "sfx-reel-tick",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "reel-tick",
+      "use": "A reel spins past a symbol",
+      "prompt": "Single tiny mechanical click of a slot machine reel, very short",
+      "files": [
+        "sfx-reel-tick.mp3"
+      ]
+    },
+    {
+      "id": "sfx-reel-stop",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "reel-stop",
+      "use": "You stop a reel",
+      "prompt": "Slot machine reel stopping with a solid clunk",
+      "files": [
+        "sfx-reel-stop.mp3"
+      ]
+    },
+    {
+      "id": "sfx-count",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "count",
+      "use": "Chips and mult counting up (pitched up each step)",
+      "prompt": "Single short bright chiptune blip, one clean note, 8-bit video game",
+      "files": [
+        "sfx-count.mp3"
+      ]
+    },
+    {
+      "id": "sfx-mult-hit",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "mult-hit",
+      "use": "A × mult lands in the count",
+      "prompt": "Heavy punchy video game score multiplier hit, a deep thump with a sparkle",
+      "files": [
+        "sfx-mult-hit.mp3"
+      ]
+    },
+    {
+      "id": "sfx-coin",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "coin",
+      "use": "You earn a bell",
+      "prompt": "Cute retro video game coin pickup, a bright two-note bell ding",
+      "files": [
+        "sfx-coin.mp3"
+      ]
+    },
+    {
+      "id": "sfx-slot-win",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "slot-win",
+      "use": "Your reels beat the NEED",
+      "prompt": "Short happy slot machine win jingle with bright bells",
+      "files": [
+        "sfx-slot-win.mp3"
+      ]
+    },
+    {
+      "id": "sfx-slot-lose",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "slot-lose",
+      "use": "Your reels fall short",
+      "prompt": "Short sad descending 'wah wah wah' cartoon fail sound",
+      "files": [
+        "sfx-slot-lose.mp3"
+      ]
+    },
+    {
+      "id": "sfx-level-up",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "level-up",
+      "use": "Level up, and picking a bonus",
+      "prompt": "Bright magical level-up jingle, a quick rising sparkly arpeggio, video game",
+      "files": [
+        "sfx-level-up.mp3"
+      ]
+    },
+    {
+      "id": "sfx-sting",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "sting",
+      "use": "Court events and catching fire",
+      "prompt": "Short bright fanfare sting announcing something exciting, cute video game",
+      "files": [
+        "sfx-sting.mp3"
+      ]
+    },
+    {
+      "id": "sfx-fire-on",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "fire-on",
+      "use": "Catching fire, overkill shots",
+      "prompt": "Whoosh of flames bursting alight, fiery power-up, video game",
+      "files": [
+        "sfx-fire-on.mp3"
+      ]
+    },
+    {
+      "id": "sfx-clear",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "clear",
+      "use": "You take the ball back past the arc",
+      "prompt": "Soft positive video game UI ping",
+      "files": [
+        "sfx-clear.mp3"
+      ]
+    },
+    {
+      "id": "sfx-deny",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "deny",
+      "use": "Shooting before clearing the ball",
+      "prompt": "Short soft negative video game UI buzz, error",
+      "files": [
+        "sfx-deny.mp3"
+      ]
+    },
+    {
+      "id": "sfx-click",
+      "group": "Slots and menus",
+      "kind": "sound",
+      "key": "click",
+      "use": "Menu buttons",
+      "prompt": "Soft bubbly UI button click pop",
+      "files": [
+        "sfx-click.mp3"
+      ]
+    },
+    {
+      "id": "music-loop",
+      "group": "Music",
+      "kind": "sound",
+      "key": "music",
+      "use": "Background music (loops)",
+      "prompt": "Cozy, bouncy instrumental for a cute casual basketball video game on a sunny floating island. Ukulele, marimba, light pizzicato strings, soft hand claps, gentle kick and shaker, around 100 BPM, playful and warm. A steady groove from the first second to the last, with no intro, no outro and no big ending, so it loops smoothly.",
+      "files": [
+        "music-loop.mp3"
+      ]
+    }
+  ]
+}

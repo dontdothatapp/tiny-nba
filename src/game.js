@@ -198,6 +198,7 @@ export class Game {
       this.ui.popup('LEVEL UP!', at, 'q-level');
       this.ui.levelFlash();
       this.audio.levelUp();
+      this.audio.call('LEVEL UP!');
       this.fx.sparkle(at, '#ffe27a');
     } else if (!this.demo) {
       this.ui.popup('CPU LEVEL UP', at, 'q-small');
@@ -466,6 +467,7 @@ export class Game {
     for (const p of this.players) if (p.action?.type === 'hold') p.action.dur = 1.7;
     this.say(ev.title, ev.sub, 1800, 520);
     this.audio.sting();
+    this.audio.call(ev.title);
     this.court.crowd.cheer(0.8);
     return true;
   }
@@ -859,7 +861,7 @@ export class Game {
         jinxer.setExpression('happy', 1.6);
         this.addBells(jt, 1, tmp.set(jinxer.pos.x, HEIGHTS.head, jinxer.pos.z));
         this.crowdReact(jinxer.team, 0.8);
-        this.audio.babble('hehehe', 600);
+        this.audio.giggle();
         this.fx.sparkle(tmp.set(jinxer.pos.x, HEIGHTS.head, jinxer.pos.z), '#c9a7ff');
       }
     }
@@ -888,6 +890,8 @@ export class Game {
     this.hitstop(0.09);
     buzz(60);
     this.ui.popup('KABOOM!', tmp.copy(b.pos).setY(b.pos.y + 0.6), 'q-boom');
+    this.audio.call('KABOOM!');
+    this.audio.oof();
     for (const p of this.players) p.setExpression(p === s.shooter ? 'dizzy' : 'shock', 1.2);
     b.state = 'loose';
     b.shot = null;
@@ -1086,6 +1090,7 @@ export class Game {
       this.rig.punch(0.35);
       buzz(30);
       this.audio.steal();
+      this.audio.call('STOLEN!');
       this.crowdReact(p.team, 0.7);
     } else {
       // A miss leaves you off balance for a moment: that's the risk.
@@ -1177,6 +1182,8 @@ export class Game {
         this.fx.dust(q.pos, 1.4);
         this.hitstop(0.07);
         this.audio.ooh();
+        this.audio.oof();
+        this.audio.call('ANKLES!');
         this.crowdReact(p.team, 0.5);
       } else if (!q.human) {
         q.brain.lagBoost = 0.25;
@@ -1264,6 +1271,7 @@ export class Game {
     this.addBells(this.teams[q.team], 1, tmp.set(q.pos.x, q.y + HEIGHTS.head + 0.5, q.pos.z));
     this.fx.sparkle(b.pos, '#ffffff');
     this.audio.block();
+    this.audio.call(label);
     this.rig.shake(0.3);
     this.rig.punch(0.6);
     this.hitstop(0.1);
@@ -1283,6 +1291,7 @@ export class Game {
     this.ui.setFire(team.idx, true);
     this.say(team.idx === this.humanTeam ? "YOU'RE ON FIRE" : `${team.colors.name} ON FIRE`, 'Flames are wild on the reels', 1500, 560);
     this.audio.fireOn();
+    this.audio.call(team.idx === this.humanTeam ? "YOU'RE ON FIRE" : 'CPU ON FIRE');
   }
 
   fireOff(team) {
@@ -1386,6 +1395,7 @@ export class Game {
             this.ui.popup('PICKED OFF!', tmp.set(q.pos.x, HEIGHTS.head, q.pos.z), 'q-hype');
             this.hitstop(0.06);
             this.audio.steal();
+            this.audio.call('PICKED OFF!');
             this.crowdReact(q.team, 0.6);
             break;
           }
@@ -1442,6 +1452,7 @@ export class Game {
     // Below and in front of the rim so they never cover the score bug.
     this.ui.popup(label, tmp.set(HOOP.x, 2.2, HOOP.z + HOOP.dir * 1.2), 'q-hype');
     this.ui.popup(`+${s.points}`, tmp.set(HOOP.x, 1.1, HOOP.z + HOOP.dir * 1.9), `q-points t${s.team}`);
+    this.audio.call(label);
     const colors = [team.colors.jersey, team.colors.trim, '#ffffff', '#8fcff0', '#9be0a8'];
     const rim = new THREE.Vector3(HOOP.x, HOOP.y - 0.3, HOOP.z);
     this.fx.confetti(rim, colors, s.points >= 2 || s.dunk ? 1.3 : 0.8);
@@ -1456,6 +1467,7 @@ export class Game {
     this.ui.setScores(this.teams[0].score, this.teams[1].score, this.target);
     s.shooter.brain.celebrate = 1.1;
     s.shooter.setExpression('happy', 1.8);
+    this.audio.yay();
     for (const p of other.players) p.setExpression('sad', 1.2);
 
     if (other.fire > 0) this.fireOff(other);
@@ -1491,6 +1503,7 @@ export class Game {
       b.state = 'dead';
     }
     this.audio.buzzer();
+    this.audio.call(label);
     this.ui.banner(label, sub, 1100);
     this.phase = 'dead';
     this.phaseT = 0;
@@ -1526,6 +1539,7 @@ export class Game {
       if (this.winner >= 0) {
         this.phase = 'over';
         this.audio.buzzer();
+        this.audio.call(this.winner === this.humanTeam ? 'YOU WIN' : 'CPU WINS');
         Object.assign(MODS, MOD_DEFAULTS);
         this.fx.confetti(tmp.set(0, 4, 5), undefined, 2);
         if (this.onOver) this.onOver(this.winner, this.teams);
