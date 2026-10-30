@@ -15,6 +15,8 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000. To play on your phone, open the same address using your computer's LAN IP.
 
+**Working on it?** Open http://localhost:8000/?mute for no sound or music. It doesn't change your saved sound settings, and it works with the `#sound` and `#pad` checks below (`?mute#pad`).
+
 Any static host works as-is, GitHub Pages included ("Deploy from a branch", root folder).
 
 **Review the players** at http://localhost:8000/players/. Every animal is built by the game's own code, in each fur, in either team's kit, in every pose and face. Write a note on any you want changed and the page copies them all as one list.

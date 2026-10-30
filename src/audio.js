@@ -112,6 +112,12 @@ export class Sound {
     } catch {
       /* storage blocked */
     }
+    // Open the game with ?mute on the address for no sound or music (handy
+    // while working on it). The saved settings stay as they are.
+    if (new URLSearchParams(location.search).has('mute')) {
+      this.muted = true;
+      this.musicOn = false;
+    }
     // Let go of the audio session in the background; the next tap takes it back.
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.silentLoop?.pause();
