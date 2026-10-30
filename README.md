@@ -17,6 +17,8 @@ Then open http://localhost:8000. To play on your phone, open the same address us
 
 Any static host works as-is, GitHub Pages included ("Deploy from a branch", root folder).
 
+**Review the players** at http://localhost:8000/players/. Every animal is built by the game's own code, in each fur, in either team's kit, in every pose and face. Write a note on any you want changed and the page copies them all as one list.
+
 ## Sounds
 
 Every sound is an MP3 in `sounds/`, made with ElevenLabs by `tools/make-sounds.js`: an announcer ("Nothing but net!", "Rejected!"), crowd reactions, ball and court effects, the players' babble, yays and oofs, the slot machine and menu sounds, an island ambience loop and a 90-second music loop. Sounds that repeat a lot, like dribbles, rim hits and squeaks, have two or three takes that the game picks between at random. The game levels every clip to the same loudness as it loads, and while a clip is still loading (or if one was never made) it plays the old WebAudio synth version instead.
@@ -119,8 +121,10 @@ Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass. Movement is 
 | `src/charms.js` | Every bonus, as data plus small hooks into the scoring, and the level-up offers. Add a bonus here. |
 | `src/slots.js`, `src/levelup.js` | The slot machine (reels, skill-stop with slip, the count-up) and the level-up pick. |
 | `src/ai.js` | CPU brains: shot choice by expected points (using the same reel odds), probing, drives and cuts, cushion and help defence, transition, rebounding, spacing. |
-| `src/player.js`, `src/animals.js` | Blocky animal players with outlines, tails, blinking faces and expressions; procedural animation (gait, stance, celebrations, squash and stretch). |
-| `src/court.js`, `src/voxel.js` | The floating island, full-size pixel-plank court with both hoops, bleachers and crowd, pond and waterfall, bunting, butterflies, trees, clouds and sky islands; the pixel-texture helpers they use. |
+| `src/player.js`, `src/animals.js` | Chibi animal players (big rounded head, short body, mitten hands, chunky sneakers) with painted faces and expressions, tails, and a streetball outfit each in the team's colour (tanks, tees, a hoodie; stripes, socks, shoe colours) plus gear (sweatbands, a cap, a backpack); procedural animation (gait, stance, celebrations, squash and stretch). |
+| `src/lighting.js` | The light rig the game and the player review page share: warm key sun, sky and floor fill, rim light, soft shadows and tone mapping. |
+| `players/` | The player review page: every animal, fur, pose and face, drawn with `src/player.js`. |
+| `src/court.js`, `src/voxel.js` | The floating island, full-size pixel-plank court with both hoops, bleachers and crowd, pond and waterfall, bunting, butterflies, trees, clouds and sky islands; the pixel-texture, painted-texture and rounded-box helpers they use. |
 | `src/ball.js`, `src/fx.js` | Ball physics against both hoops (rim, board, net, floor) and the voxel particle effects. |
 | `src/camera.js` | Diorama camera that frames the hoop, the ball and your player (and the whole court on the menu), follows play the length of the court in 3 on 3, with zoom punches and shake. |
 | `src/input.js` | Keyboard, touch joystick/buttons and gamepad. |

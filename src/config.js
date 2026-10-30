@@ -32,15 +32,19 @@ export const HOOPS = [
 
 export const BALL_R = 0.15;
 
-// Blocky animals are drawn about 2.06 m tall and scaled by BODY.
-export const BODY = 0.94;
+// Blocky animals are drawn 1.58 m to the top of the head (big head, short
+// body) and scaled by BODY.
+export const BODY = 1.05;
+const TOP = 1.58;
 export const HEIGHTS = {
-  release: 2.28 * BODY, // ball held over the head for a jump shot
-  slam: 2.34 * BODY, // ball in hand at the top of a dunk
-  handsUp: 2.19 * BODY, // highest point of a player reaching up
-  chest: 1.0 * BODY,
-  dribble: 0.8 * BODY,
-  head: 2.46 * BODY, // popups float about here
+  top: TOP * BODY,
+  release: (TOP + 0.24) * BODY, // ball held over the head for a jump shot
+  slam: (TOP + 0.3) * BODY, // ball in hand at the top of a dunk
+  handsUp: 2.06, // how high a player reaches, for blocks (a rule, not drawn)
+  hang: 1.15 * BODY, // feet to raised hands, hanging on the rim
+  chest: 0.66 * BODY,
+  dribble: 0.38 * BODY,
+  head: (TOP + 0.4) * BODY, // popups float about here
 };
 
 export const PLAYER = {

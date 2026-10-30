@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { COURT, HOOPS, MODS, damp } from './config.js';
 import { BLOCK, UNIT_BOX, rng, lambert, flat, pixelTexture, toTexture } from './voxel.js';
 import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, partColor } from './animals.js';
+import { addLights } from './lighting.js';
 
 const PX = 16; // court texture pixels per metre, like a Minecraft block
 const FLOOR = { x0: -8, x1: 8, z0: -0.75, z1: COURT.length + 0.75 };
@@ -777,19 +778,8 @@ export function buildCourt(scene, renderer) {
   scene.add(group);
   scene.fog = new THREE.Fog('#d4efff', 55, 120);
 
-  // Soft, bright, low-contrast light: a warm sun and a big sky fill.
-  const hemi = new THREE.HemisphereLight('#eaf7ff', '#b4e09a', 1.9);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight('#fff3dc', 1.7);
-  sun.position.set(-10, 18, 14);
-  sun.target.position.set(0, 0, 6.5);
-  sun.castShadow = true;
   const big = Math.min(window.innerWidth, window.innerHeight) > 700;
-  sun.shadow.mapSize.set(big ? 2048 : 1024, big ? 2048 : 1024);
-  Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 19, bottom: -19, near: 2, far: 64 });
-  sun.shadow.bias = -0.0008;
-  sun.shadow.normalBias = 0.04;
-  scene.add(sun, sun.target);
+  addLights(scene, { target: new THREE.Vector3(0, 0, 6.5), box: { x: 20, y: 19, far: 64 }, mapSize: big ? 2048 : 1024, dist: 30 });
 
   const island = buildIsland(group);
 
@@ -823,11 +813,6 @@ export function buildCourt(scene, renderer) {
   const updateBunting = buildBunting(group);
   const updateFlies = buildButterflies(group, island);
   const updateSky = buildSkyIslands(group);
-  // A soft pink rim light from behind makes the characters pop.
-  const rim = new THREE.DirectionalLight('#ffe3f0', 0.7);
-  rim.position.set(14, 9, -14);
-  scene.add(rim);
-
   let glowTarget = 0;
   return {
     hoop,

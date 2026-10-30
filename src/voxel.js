@@ -148,3 +148,87 @@ export function flat(color, extra = {}) {
 }
 
 export const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
+// UVs projected flat onto each side, in BoxGeometry's side order and
+// orientation, so a texture covers a whole side, bevel and all.
+const SIDE_UV = [
+  (x, y, z, w, h, d) => [(d / 2 - z) / d, (y + h / 2) / h],
+  (x, y, z, w, h, d) => [(z + d / 2) / d, (y + h / 2) / h],
+  (x, y, z, w, h, d) => [(x + w / 2) / w, (d / 2 - z) / d],
+  (x, y, z, w, h, d) => [(x + w / 2) / w, (z + d / 2) / d],
+  (x, y, z, w, h, d) => [(x + w / 2) / w, (y + h / 2) / h],
+  (x, y, z, w, h, d) => [(w / 2 - x) / w, (y + h / 2) / h],
+];
+
+// A box with rounded edges: a segmented box whose outer rings of vertices
+// are pulled onto a corner of radius r (or [rx, ry, rz]), with smooth
+// normals across it. `arc` segments go round each edge (1 is a soft bevel,
+// 2 or 3 properly round). `top` gives the top edges their own, bigger
+// radius, and `dome` bulges the top up (it needs `mid` segments across the
+// flat middle to bend).
+export function softBox(w, h, d, r, { arc = 1, mid = 1, top, dome = 0 } = {}) {
+  const size = [w, h, d];
+  const rad = (Array.isArray(r) ? r : [r, r, r]).map((v, a) => Math.min(v, size[a] / 2));
+  const radTop = Math.min(top ?? rad[1], h / 2);
+  return cached(`soft|${size}|${rad}|${radTop}|${arc}|${mid}|${dome}`, () => {
+    const segs = arc * 2 + mid;
+    const g = new THREE.BoxGeometry(1, 1, 1, segs, segs, segs);
+    const pos = g.attributes.position;
+    const nor = g.attributes.normal;
+    const uv = g.attributes.uv;
+    const flat = mid / (2 * segs); // where the flat middle of a side ends, in unit-box coordinates
+    const perSide = (segs + 1) ** 2;
+    const u = [0, 0, 0];
+    const p = [0, 0, 0];
+    const n = [0, 0, 0];
+    const m = [0, 0, 0];
+    const R = [0, 0, 0];
+    const inner = [0, 0, 0];
+    for (let i = 0; i < pos.count; i++) {
+      u[0] = pos.getX(i);
+      u[1] = pos.getY(i);
+      u[2] = pos.getZ(i);
+      R[0] = rad[0];
+      R[1] = u[1] > 0 ? radTop : rad[1];
+      R[2] = rad[2];
+      for (let a = 0; a < 3; a++) {
+        // Where it sits on the flat part, and how far round the corner, 0 to 1.
+        inner[a] = Math.max(-1, Math.min(1, u[a] / flat)) * (size[a] / 2 - R[a]);
+        n[a] = Math.abs(u[a]) > flat + 1e-6 ? (u[a] - Math.sign(u[a]) * flat) / (0.5 - flat) : 0;
+      }
+      const len = Math.hypot(n[0], n[1], n[2]);
+      for (let a = 0; a < 3; a++) {
+        p[a] = inner[a] + (n[a] / len) * R[a];
+        m[a] = n[a] / len / R[a];
+      }
+      if (dome && n[1] > 0) {
+        // Lift the middle of the top, easing to nothing (and flat) at its edges.
+        const ax = w / 2 - R[0];
+        const az = d / 2 - R[2];
+        const X = inner[0] / ax;
+        const Z = inner[2] / az;
+        const fx = 1 - X * X;
+        const fz = 1 - Z * Z;
+        p[1] += dome * fx * fx * fz * fz;
+        if (n[0] === 0 && n[2] === 0) {
+          m[0] = ((4 * dome * X * fx * fz * fz) / ax) * m[1];
+          m[2] = ((4 * dome * Z * fz * fx * fx) / az) * m[1];
+        }
+      }
+      const ml = Math.hypot(m[0], m[1], m[2]);
+      pos.setXYZ(i, p[0], p[1], p[2]);
+      nor.setXYZ(i, m[0] / ml, m[1] / ml, m[2] / ml);
+      const [tu, tv] = SIDE_UV[Math.floor(i / perSide)](p[0], p[1], p[2], w, h, d);
+      uv.setXY(i, Math.max(0, Math.min(1, tu)), Math.max(0, Math.min(1, tv)));
+    }
+    return g;
+  });
+}
+
+// A smooth (not pixel-art) canvas texture, for faces and clothes.
+export function paintTexture(w, h, draw) {
+  const t = new THREE.CanvasTexture(pixelCanvas(w, h, draw));
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}

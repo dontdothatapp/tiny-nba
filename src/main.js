@@ -10,6 +10,7 @@ import { SlotMachine } from './slots.js';
 import { iconURL } from './icons.js';
 import { LevelUp } from './levelup.js';
 import { DIFFICULTY, MODES, HEIGHTS } from './config.js';
+import { setupRenderer } from './lighting.js';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'tiny-hoops-settings';
@@ -48,8 +49,7 @@ async function boot() {
   const canvas = $('#scene');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  setupRenderer(renderer);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 140);

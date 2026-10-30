@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiny Hoops Players</title>
+<meta name="description" content="Look at every player model in Tiny Hoops, in each fur, pose and face, and note what to change.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&family=Pixelify+Sans:wght@500;700&display=swap">
+<style>
+  /* The game's palette, same as the sounds page. */
+  :root {
+    --sky-top: #8fd3ff;
+    --sky-low: #e3f6ff;
+    --cream: #fff8e7;
+    --cream-2: #f3e4c4;
+    --wood: #b07548;
+    --wood-dark: #6b4423;
+    --ink: #4a3020;
+    --ink-soft: #7a5a44;
+    --leaf: #7ccf6a;
+    --leaf-dark: #4f9a43;
+    --sun: #ffd23f;
+    --berry: #ff6f91;
+    --font-pixel: "Pixelify Sans", "Courier New", monospace;
+    --font-body: "Fredoka", "Trebuchet MS", system-ui, sans-serif;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: linear-gradient(180deg, var(--sky-top) 0, #b9e6ff 420px, var(--sky-low) 900px) var(--sky-low);
+    color: var(--ink);
+    font: 15px/1.45 var(--font-body);
+    padding-bottom: 96px;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+  header { padding: 28px 0 8px; }
+  .links { display: flex; gap: 18px; }
+  .links a { color: var(--ink); font-weight: 500; text-decoration: none; opacity: 0.8; }
+  .links a:hover { opacity: 1; text-decoration: underline; }
+  h1 {
+    font: 700 40px/1 var(--font-pixel);
+    margin: 14px 0 6px;
+    color: var(--sun);
+    text-shadow: 2px 0 var(--ink), -2px 0 var(--ink), 0 2px var(--ink), 0 -2px var(--ink), 2px 2px var(--ink), -2px 2px var(--ink), 2px -2px var(--ink), -2px -2px var(--ink), 0 5px 0 var(--wood-dark);
+  }
+  .lede { margin: 0; max-width: 64ch; }
+
+  .controls {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+    padding: 12px 14px;
+    background: var(--cream);
+    border: 2px solid var(--wood);
+    border-radius: 14px;
+    box-shadow: 0 3px 0 var(--wood-dark);
+  }
+  .row { display: flex; align-items: baseline; gap: 10px; }
+  .row .lbl { font: 700 14px var(--font-pixel); width: 40px; flex: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font: 500 14px var(--font-body);
+    color: var(--ink);
+    background: #fff;
+    border: 2px solid var(--wood);
+    border-radius: 999px;
+    padding: 3px 11px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .chip[aria-pressed="true"] { background: var(--sun); border-color: var(--wood-dark); }
+  .chip .dot { width: 12px; height: 12px; border-radius: 4px; border: 1.5px solid var(--ink); }
+  @media (min-width: 760px) {
+    .controls { position: sticky; top: 8px; z-index: 5; }
+  }
+
+  section { margin-top: 24px; }
+  h2 { font: 700 20px var(--font-pixel); margin: 0 2px 8px; letter-spacing: 0.5px; }
+  .view {
+    position: relative;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #bfe8ff, var(--sky-low));
+    overflow: hidden;
+    touch-action: pan-y;
+    user-select: none;
+    cursor: grab;
+  }
+  .view:active { cursor: grabbing; }
+  .view canvas { display: block; width: 100%; height: 100%; }
+  .hint { position: absolute; right: 10px; bottom: 6px; font-size: 12px; color: var(--ink-soft); pointer-events: none; }
+
+  .panel {
+    background: var(--cream);
+    border: 2px solid var(--wood);
+    border-radius: 14px;
+    box-shadow: 0 3px 0 var(--wood-dark);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .panel.noted { border-color: var(--berry); box-shadow: 0 3px 0 #c24a6a; }
+  .lineup .view { aspect-ratio: 3 / 1; }
+  @media (max-width: 600px) { .lineup .view { aspect-ratio: 2 / 1; } }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .card .view { aspect-ratio: 4 / 5; }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; }
+  h3 { font: 600 17px var(--font-body); margin: 0; }
+  .hex { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-soft); }
+  .furs { display: flex; gap: 8px; padding: 0 2px; }
+  .fur { width: 28px; height: 28px; border-radius: 8px; border: 2px solid var(--wood); padding: 0; cursor: pointer; }
+  .fur[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--sun); }
+  textarea {
+    width: 100%;
+    font: 14px/1.4 var(--font-body);
+    color: var(--ink);
+    background: #fff;
+    border: 2px solid var(--cream-2);
+    border-radius: 10px;
+    padding: 6px 10px;
+    min-height: 38px;
+    resize: vertical;
+  }
+  textarea:focus { outline: none; border-color: var(--sun); }
+  .gl-error { padding: 40px 16px; text-align: center; color: var(--ink-soft); }
+
+  .tray {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+    background: var(--wood);
+    border-top: 3px solid var(--wood-dark);
+    color: var(--cream);
+    padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
+    transform: translateY(110%);
+    transition: transform 0.2s ease;
+  }
+  .tray.show { transform: none; }
+  .tray .wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .tray #tray-n { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tray button { font: 600 14px var(--font-body); border-radius: 10px; padding: 6px 12px; cursor: pointer; border: 2px solid var(--wood-dark); }
+  .tray .copy { background: var(--sun); color: var(--ink); }
+  .tray .clear { background: transparent; color: var(--cream); border-color: transparent; text-decoration: underline; }
+  @media (max-width: 520px) {
+    h1 { font-size: 32px; }
+    .row { flex-direction: column; gap: 4px; }
+  }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }
+</script>
+</head>
+<body>
+<header class="wrap">
+  <nav class="links"><a href="../">← Back to the game</a><a href="../sounds/">Sounds</a></nav>
+  <h1>PLAYERS</h1>
+  <p class="lede">Every animal a player can be, built by the game's own code. Drag one to turn it (double-click to reset), pick a fur, and try the poses and faces. Write a note on any you want changed, then copy the notes.</p>
+  <div class="controls">
+    <div class="row"><span class="lbl">Team</span><div class="chips" id="teams" role="group" aria-label="Team"></div></div>
+    <div class="row"><span class="lbl">Pose</span><div class="chips" id="poses" role="group" aria-label="Pose"></div></div>
+    <div class="row"><span class="lbl">Face</span><div class="chips" id="faces" role="group" aria-label="Face"></div></div>
+  </div>
+</header>
+<main class="wrap">
+  <section>
+    <h2>Line-up</h2>
+    <div class="panel lineup" data-note="all">
+      <div class="view" id="lineup"><canvas aria-label="All the animals side by side"></canvas><span class="hint">Drag to turn</span></div>
+      <textarea rows="1" placeholder="Notes on all of them…" aria-label="Notes on all the players"></textarea>
+    </div>
+  </section>
+  <section>
+    <h2>Animals</h2>
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+<div class="tray" id="tray" aria-live="polite">
+  <div class="wrap">
+    <span id="tray-n"></span>
+    <button class="copy" id="copy">Copy notes</button>
+    <button class="clear" id="clear">Clear</button>
+  </div>
+</div>
+<script type="module">
+  import * as THREE from 'three';
+  import { Player } from '../src/player.js';
+  import { Ball } from '../src/ball.js';
+  import { SPECIES, SPECIES_NAMES } from '../src/animals.js';
+  import { PALETTE, PLAYER, DEFENSE } from '../src/config.js';
+  import { BLOCK } from '../src/voxel.js';
+  import { addLights, setupRenderer } from '../src/lighting.js';
+
+  const STORE = 'tiny-hoops-player-review';
+  const NUMBERS = [[1, 7, 23], [3, 11, 30]]; // the jersey numbers game.js hands out
+  const YAW0 = -0.5; // a three-quarter view; 0 faces the camera
+  // `hold` keeps the last frame of an action for a moment before it loops.
+  const POSES = [
+    { id: 'idle', label: 'Stand' },
+    { id: 'run', label: 'Run', speed: PLAYER.speed },
+    { id: 'dribble', label: 'Dribble', ball: true },
+    { id: 'shield', label: 'Shield the ball', ball: true, guarded: true },
+    { id: 'shoot', label: 'Shoot', ball: true, action: { type: 'shot', released: false } },
+    { id: 'defend', label: 'Defend', stance: true },
+    { id: 'steal', label: 'Steal', action: { type: 'steal' } },
+    { id: 'block', label: 'Block', action: { type: 'block' } },
+    { id: 'whiff', label: 'Whiff', action: { type: 'whiff', dur: DEFENSE.whiffSlow }, hold: 0.6 },
+    { id: 'ankles', label: 'Ankles broken', action: { type: 'stumble', dur: 0.85 }, hold: 0.6 },
+    { id: 'cheer', label: 'Cheer', action: { type: 'celebrate', style: 'cheer', dur: 1.1 } },
+    { id: 'dance', label: 'Dance', action: { type: 'celebrate', style: 'dance', dur: 1.1 } },
+    { id: 'spin', label: 'Spin', action: { type: 'celebrate', style: 'spin', dur: 1.1 }, hold: 0.5 },
+    { id: 'flip', label: 'Flip', action: { type: 'celebrate', style: 'flip', dur: 1.1 }, hold: 0.5 },
+  ];
+  const FACES = [
+    { id: 'normal', label: 'Normal' },
+    { id: 'happy', label: 'Happy' },
+    { id: 'shock', label: 'Shocked' },
+    { id: 'sad', label: 'Sad' },
+    { id: 'dizzy', label: 'Dizzy' },
+    { id: 'blink', label: 'Eyes shut' },
+  ];
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const title = (s) => s[0].toUpperCase() + s.slice(1);
+
+  const state = { team: 0, pose: 'idle', face: 'normal', spin: !matchMedia('(prefers-reduced-motion: reduce)').matches, furs: {}, notes: {} };
+  try {
+    Object.assign(state, JSON.parse(localStorage.getItem(STORE) || '{}'));
+  } catch {
+    /* storage blocked */
+  }
+  if (!PALETTE.teams[state.team]) state.team = 0;
+  if (!POSES.some((p) => p.id === state.pose)) state.pose = 'idle';
+  if (!FACES.some((f) => f.id === state.face)) state.face = 'normal';
+  for (const name of SPECIES_NAMES) if (!(state.furs[name] < SPECIES[name].furs.length)) state.furs[name] = 0;
+  const save = () => {
+    try {
+      localStorage.setItem(STORE, JSON.stringify(state));
+    } catch {
+      /* storage blocked */
+    }
+  };
+  const pose = () => POSES.find((p) => p.id === state.pose);
+
+  // A Player picks its animal and fur from its seed (see Player.build), so
+  // find a seed that gives the pair we want.
+  function seedFor(si, fi) {
+    const n = SPECIES[SPECIES_NAMES[si]].furs.length;
+    for (let s = si; s < 10000; s += SPECIES_NAMES.length) if ((s * 7 + 3) % n === fi) return s;
+    return si;
+  }
+
+  function makePlayer(si, x) {
+    const name = SPECIES_NAMES[si];
+    const team = state.team;
+    const p = new Player({ team, slot: si, number: NUMBERS[team][si % 3], colors: PALETTE.teams[team], seed: seedFor(si, state.furs[name]) });
+    p.pos.set(x, 0, 0);
+    showFace(p);
+    const ball = new Ball();
+    ball.mesh.visible = false;
+    return { p, ball };
+  }
+
+  function showFace(p) {
+    if (state.face === 'normal') {
+      p.exprT = 0;
+      p.showFace('normal'); // and it blinks on its own
+    } else p.setExpression(state.face, Infinity);
+  }
+
+  // The game's light rig, turned so it falls on the models from this
+  // camera the way it does from the game's camera: key from the front-left.
+  const SUN = new THREE.Vector3(-0.24, 0.81, 0.54).normalize();
+  const RIM = new THREE.Vector3(0.55, 0.45, -0.7).normalize();
+  function stage(halfW) {
+    const scene = new THREE.Scene();
+    addLights(scene, { sun: SUN, rim: RIM, box: { x: halfW + 1, y: 4, far: 40 }, mapSize: 1024, dist: 14 });
+    return scene;
+  }
+
+  const EDGE = new THREE.MeshLambertMaterial({ color: '#c4925f' });
+  function planks(rx, ry) {
+    const tex = BLOCK.planks().clone();
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(rx, ry);
+    tex.needsUpdate = true;
+    return new THREE.MeshLambertMaterial({ map: tex });
+  }
+  // A round plank coaster under one animal, a long plank under the line-up.
+  function floor(halfW, round) {
+    const top = planks(round ? 3 : halfW * 1.6, 3);
+    const mesh = round
+      ? new THREE.Mesh(new THREE.CylinderGeometry(halfW, halfW, 0.14, 32), [EDGE, top, EDGE])
+      : new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 0.14, 2), [EDGE, EDGE, top, EDGE, EDGE, EDGE]);
+    mesh.position.y = -0.07;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  const tmp = new THREE.Vector3();
+  const LOOK = new THREE.Vector3(0, 1.0, 0);
+  const DIR = new THREE.Vector3(0, 0.3, 1).normalize();
+
+  class View {
+    constructor(el, halfW, round) {
+      this.el = el;
+      this.canvas = el.querySelector('canvas');
+      this.ctx = this.canvas.getContext('2d');
+      this.halfW = halfW + 0.15;
+      this.scene = stage(halfW);
+      this.scene.add(floor(halfW, round));
+      this.camera = new THREE.PerspectiveCamera(28, 1, 0.5, 80);
+      this.cast = [];
+      this.yaw = YAW0;
+      this.drag = null;
+      this.visible = false;
+      new IntersectionObserver(([e]) => (this.visible = e.isIntersecting)).observe(el);
+      el.addEventListener('pointerdown', (e) => {
+        this.drag = { x: e.clientX };
+        el.setPointerCapture(e.pointerId);
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (!this.drag) return;
+        this.yaw += (e.clientX - this.drag.x) * 0.012;
+        this.drag.x = e.clientX;
+      });
+      const end = () => (this.drag = null);
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+      el.addEventListener('dblclick', () => (this.yaw = YAW0));
+    }
+
+    setCast(cast) {
+      for (const c of this.cast) this.scene.remove(c.p.group, c.ball.mesh);
+      this.cast = cast;
+      for (const c of cast) this.scene.add(c.p.group, c.ball.mesh);
+    }
+
+    draw(dt, t, w, h, bufH) {
+      if (state.spin && !this.drag) this.yaw += dt * 0.5;
+      const P = pose();
+      for (const { p, ball } of this.cast) {
+        p.facing = this.yaw;
+        p.vel.set(0, 0, P.speed || 0);
+        p.stance = !!P.stance;
+        p.hasBall = !!P.ball;
+        p.guarded = !!P.guarded;
+        if (P.action) {
+          if (!p.action) p.action = { ...P.action, t: 0 };
+          p.action.t += dt;
+          if (P.hold !== undefined && p.action.t > P.action.dur + P.hold) p.action.t = 0;
+        } else p.action = null;
+        p.animate(dt, t);
+        ball.mesh.visible = p.hasBall;
+        if (p.hasBall) {
+          p.ballAnchor(tmp, dt);
+          ball.mesh.position.copy(tmp);
+        }
+      }
+      // Fit the floor's width and an animal's full height, whichever is tighter.
+      const aspect = w / h;
+      const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      const dist = Math.max(1.18 / tan, this.halfW / (tan * aspect)) + 0.4;
+      this.camera.aspect = aspect;
+      this.camera.position.copy(LOOK).addScaledVector(DIR, dist);
+      this.camera.lookAt(LOOK);
+      this.camera.updateProjectionMatrix();
+      renderer.setViewport(0, 0, w, h);
+      renderer.render(this.scene, this.camera);
+      if (this.canvas.width !== w || this.canvas.height !== h) {
+        this.canvas.width = w;
+        this.canvas.height = h;
+      } else this.ctx.clearRect(0, 0, w, h);
+      // WebGL draws from the bottom-left corner of its buffer.
+      this.ctx.drawImage(renderer.domElement, 0, bufH - h, w, h, 0, 0, w, h);
+    }
+  }
+
+  // Controls
+  $('#teams').innerHTML = PALETTE.teams
+    .map((tm, i) => `<button class="chip" data-team="${i}" aria-pressed="${i === state.team}"><i class="dot" style="background:${tm.jersey}"></i>${esc(tm.name)}</button>`)
+    .join('') + `<button class="chip" id="spin" aria-pressed="${state.spin}">Turntable</button>`;
+  $('#poses').innerHTML = POSES.map((p) => `<button class="chip" data-pose="${p.id}" aria-pressed="${p.id === state.pose}">${esc(p.label)}</button>`).join('');
+  $('#faces').innerHTML = FACES.map((f) => `<button class="chip" data-face="${f.id}" aria-pressed="${f.id === state.face}">${esc(f.label)}</button>`).join('');
+
+  $('#grid').innerHTML = SPECIES_NAMES.map((name) => {
+    const furs = SPECIES[name].furs
+      .map((c, i) => `<button class="fur" data-fur="${i}" style="background:${c}" aria-pressed="${i === state.furs[name]}" aria-label="Fur ${i + 1} of ${SPECIES[name].furs.length}, ${c}" title="${c}"></button>`)
+      .join('');
+    return `<article class="panel card" data-note="${name}">
+      <div class="view"><canvas aria-label="${esc(title(name))}"></canvas></div>
+      <div class="card-head"><h3>${esc(title(name))}</h3><span class="hex"></span></div>
+      <div class="furs">${furs}</div>
+      <textarea rows="1" placeholder="Notes on the ${esc(name)}…" aria-label="Notes on the ${esc(name)}"></textarea>
+    </article>`;
+  }).join('');
+
+  const renderer = (() => {
+    try {
+      return new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      return null;
+    }
+  })();
+  if (!renderer) {
+    $('main').innerHTML = '<p class="gl-error">This browser can’t show 3D (WebGL is off), so the players can’t be drawn here.</p>';
+    throw new Error('WebGL unavailable');
+  }
+  renderer.setPixelRatio(1);
+  setupRenderer(renderer);
+  renderer.setClearColor(0x000000, 0);
+
+  // One renderer draws every view and copies each into its own canvas.
+  const SPACING = 1.4;
+  const lineup = new View($('#lineup'), ((SPECIES_NAMES.length - 1) * SPACING) / 2 + 0.85, false);
+  const cards = [...document.querySelectorAll('.card')].map((el) => new View(el.querySelector('.view'), 0.85, true));
+  const views = [lineup, ...cards];
+
+  function buildLineup() {
+    lineup.setCast(SPECIES_NAMES.map((_, si) => makePlayer(si, (si - (SPECIES_NAMES.length - 1) / 2) * SPACING)));
+  }
+  function buildCard(si) {
+    const name = SPECIES_NAMES[si];
+    cards[si].setCast([makePlayer(si, 0)]);
+    const furs = SPECIES[name].furs;
+    const el = cards[si].el.closest('.card');
+    el.querySelector('.hex').textContent = `${furs[state.furs[name]]} · ${state.furs[name] + 1} of ${furs.length}`;
+    for (const b of el.querySelectorAll('.fur')) b.setAttribute('aria-pressed', String(+b.dataset.fur === state.furs[name]));
+  }
+  function buildAll() {
+    buildLineup();
+    SPECIES_NAMES.forEach((_, si) => buildCard(si));
+  }
+
+  // Notes
+  function notesText() {
+    const lines = [];
+    const all = (state.notes.all || '').trim();
+    if (all) lines.push(`- All players: ${all.replace(/\s*\n\s*/g, ' ')}`);
+    for (const name of SPECIES_NAMES) {
+      const n = (state.notes[name] || '').trim();
+      if (!n) continue;
+      const furs = SPECIES[name].furs;
+      const fi = state.furs[name];
+      lines.push(`- ${title(name)} (fur ${fi + 1} of ${furs.length}, ${furs[fi]}): ${n.replace(/\s*\n\s*/g, ' ')}`);
+    }
+    return lines.length ? `Player model notes (${PALETTE.teams[state.team].name} kit):\n${lines.join('\n')}` : '';
+  }
+  function renderTray() {
+    const names = ['all', ...SPECIES_NAMES].filter((k) => (state.notes[k] || '').trim());
+    $('#tray').classList.toggle('show', names.length > 0);
+    $('#tray-n').textContent = `${names.length} ${names.length === 1 ? 'note' : 'notes'}: ${names.map((k) => (k === 'all' ? 'all players' : title(k))).join(', ')}`;
+  }
+  for (const panel of document.querySelectorAll('[data-note]')) {
+    const key = panel.dataset.note;
+    const ta = panel.querySelector('textarea');
+    ta.value = state.notes[key] || '';
+    panel.classList.toggle('noted', !!ta.value.trim());
+    ta.addEventListener('input', () => {
+      state.notes[key] = ta.value;
+      panel.classList.toggle('noted', !!ta.value.trim());
+      save();
+      renderTray();
+    });
+  }
+  $('#copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(notesText());
+      $('#copy').textContent = 'Copied';
+    } catch {
+      $('#copy').textContent = 'Copy failed';
+    }
+    setTimeout(() => ($('#copy').textContent = 'Copy notes'), 1500);
+  });
+  $('#clear').addEventListener('click', () => {
+    state.notes = {};
+    save();
+    for (const panel of document.querySelectorAll('[data-note]')) {
+      panel.querySelector('textarea').value = '';
+      panel.classList.remove('noted');
+    }
+    renderTray();
+  });
+
+  const press = (sel, on) => {
+    for (const b of document.querySelectorAll(sel)) b.setAttribute('aria-pressed', String(on(b)));
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.team) {
+      state.team = +b.dataset.team;
+      press('[data-team]', (x) => +x.dataset.team === state.team);
+      buildAll();
+    } else if (b.id === 'spin') {
+      state.spin = !state.spin;
+      b.setAttribute('aria-pressed', String(state.spin));
+    } else if (b.dataset.pose) {
+      state.pose = b.dataset.pose;
+      press('[data-pose]', (x) => x.dataset.pose === state.pose);
+      for (const v of views) for (const c of v.cast) c.p.action = null;
+    } else if (b.dataset.face) {
+      state.face = b.dataset.face;
+      press('[data-face]', (x) => x.dataset.face === state.face);
+      for (const v of views) for (const c of v.cast) showFace(c.p);
+    } else if (b.dataset.fur) {
+      const si = SPECIES_NAMES.indexOf(b.closest('.card').dataset.note);
+      state.furs[SPECIES_NAMES[si]] = +b.dataset.fur;
+      buildCard(si);
+      buildLineup();
+    } else return;
+    save();
+  });
+
+  buildAll();
+  renderTray();
+
+  let bufW = 0;
+  let bufH = 0;
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const live = views
+      .filter((v) => v.visible)
+      .map((v) => ({ v, w: Math.round(v.canvas.clientWidth * dpr), h: Math.round(v.canvas.clientHeight * dpr) }))
+      .filter((x) => x.w > 0 && x.h > 0);
+    const needW = Math.max(1, ...live.map((x) => x.w));
+    const needH = Math.max(1, ...live.map((x) => x.h));
+    if (needW > bufW || needH > bufH) {
+      bufW = Math.max(bufW, needW);
+      bufH = Math.max(bufH, needH);
+      renderer.setSize(bufW, bufH, false);
+    }
+    for (const { v, w, h } of live) v.draw(dt, now / 1000, w, h, bufH);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>
