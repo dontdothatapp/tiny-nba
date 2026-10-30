@@ -19,6 +19,15 @@ Any static host works as-is, GitHub Pages included ("Deploy from a branch", root
 
 **Review the players** at http://localhost:8000/players/. Every animal is built by the game's own code, in each fur, in either team's kit, in every pose and face. Write a note on any you want changed and the page copies them all as one list.
 
+**Publish it as a Claude artifact.** The artifact has the game and the players page as single files with the code bundled in (three.js still comes from its CDN). To build them:
+
+```sh
+npm install
+npm run artifact
+```
+
+That writes `dist/artifact/index.html`, which is the artifact's page, and `dist/artifact/players/index.html`, which goes up as `players/index.html`. Everything in `sounds/` goes up as it is.
+
 ## Sounds
 
 Every sound is an MP3 in `sounds/`, made with ElevenLabs by `tools/make-sounds.js`: an announcer ("Nothing but net!", "Rejected!"), crowd reactions, ball and court effects, the players' babble, yays and oofs, the slot machine and menu sounds, an island ambience loop and a 90-second music loop. Sounds that repeat a lot, like dribbles, rim hits and squeaks, have two or three takes that the game picks between at random. The game levels every clip to the same loudness as it loads, and while a clip is still loading (or if one was never made) it plays the old WebAudio synth version instead.
@@ -141,3 +150,4 @@ On a gamepad the triggers and bumpers work too: right trigger shoots, left trigg
 | `src/input.js` | Keyboard, touch joystick/buttons and gamepad (every connected controller counts), plus the gamepad's menu moves. |
 | `src/ui.js`, `src/audio.js`, `src/icons.js` | HUD (score, level bar, button cues) and popups; loading, levelling and playing every sound, the music and ambience loops, and the synth stand-ins; the 12×12 pixel icons. |
 | `tools/make-sounds.js`, `sounds/` | Every sound's prompt, and the script that makes them with ElevenLabs (`npm run sounds`); the MP3s, their index and the review page. |
+| `tools/build-artifact.js` | Bundles the game and the players page into the single-file pages the artifact publishes (`npm run artifact`). |

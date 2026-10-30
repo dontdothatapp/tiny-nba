@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "artifact": "node tools/build-artifact.js",
     "sounds": "node --env-file=.env.local tools/make-sounds.js"
   },
   "devDependencies": {
-    "@elevenlabs/elevenlabs-js": "^2.75.0"
+    "@elevenlabs/elevenlabs-js": "^2.75.0",
+    "esbuild": "^0.28.2"
   }
 }
