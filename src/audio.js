@@ -27,9 +27,12 @@ const CHORDS = [
 ];
 const PENTA = [72, 74, 76, 79, 81, 84];
 const midi = (n) => 440 * 2 ** ((n - 69) / 12);
+// iPhones, and iPads (which call themselves Macs but have touch).
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const vary = (amt) => 1 + (Math.random() * 2 - 1) * amt;
 
-// A tenth of a second of silence as a WAV data URL.
+// A tenth of a second of silence as a WAV data URL (the fallback when
+// sounds/silence.wav is missing).
 function silentWav() {
   const rate = 8000;
   const n = 800;
@@ -109,6 +112,16 @@ export class Sound {
     } catch {
       /* storage blocked */
     }
+    // Let go of the audio session in the background; the next tap takes it back.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.silentLoop?.pause();
+    });
+  }
+
+  // True until audio is really playing: no context yet, a suspended or
+  // (on iOS) interrupted one, or the silent-mode loop stopped.
+  get asleep() {
+    return !this.ctx || this.ctx.state !== 'running' || !!this.silentLoop?.paused;
   }
 
   save() {
@@ -153,30 +166,50 @@ export class Sound {
         this.startMusic();
       });
     }
-    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-    if (this.silentLoop?.paused) this.silentLoop.play().catch(() => {});
+    const resume = () => {
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    };
+    resume();
+    // Starting the loop can interrupt Web Audio on iOS, so resume after it too.
+    if (this.silentLoop?.paused) this.silentLoop.play().then(resume, () => {});
   }
 
   // iPhones in silent mode mute Web Audio unless the page asks for a
   // "playback" audio session, the way a video does. Safari 16.4+ has an API
-  // for that; older iOS switches over when an <audio> element is playing,
-  // so we loop a short silent clip there.
+  // for that, but inside an embedded page (an artifact, an app's web view)
+  // iOS can ignore it, so on iPhones and iPads we also loop a silent clip:
+  // while an <audio> element plays, iOS lets Web Audio through. The clip is
+  // a file next to the others, since an embedded page may not be allowed to
+  // play a data URL.
   allowInSilentMode() {
     try {
-      if (navigator.audioSession) {
-        navigator.audioSession.type = 'playback';
-        return;
-      }
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
     } catch {
       /* not allowed here */
     }
-    if (!/iPhone|iPad|iPod/.test(navigator.userAgent)) return;
+    if (!IOS) return;
     const el = document.createElement('audio');
-    el.src = silentWav();
     el.loop = true;
+    el.preload = 'auto';
     el.setAttribute('playsinline', '');
+    el.addEventListener('error', () => {
+      if (!el.src.startsWith('data:')) el.src = silentWav();
+    });
+    el.src = new URL('silence.wav', CLIPS).href;
     this.silentLoop = el;
-    el.play().catch(() => {});
+  }
+
+  // What the sound is doing, for the #sound check on a phone.
+  status() {
+    const n = Object.keys(this.clips.sound).length + Object.keys(this.clips.call).length;
+    const loop = !this.silentLoop ? 'none' : this.silentLoop.paused ? 'stopped' : 'playing';
+    let session = 'n/a';
+    try {
+      session = navigator.audioSession?.type ?? 'n/a';
+    } catch {
+      /* not allowed here */
+    }
+    return `audio ${this.ctx?.state ?? 'not started'} · clips ${n} · silent loop ${loop} · session ${session}${this.muted ? ' · MUTED' : ''}`;
   }
 
   setMuted(m) {

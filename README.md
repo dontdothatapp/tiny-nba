@@ -23,6 +23,8 @@ Any static host works as-is, GitHub Pages included ("Deploy from a branch", root
 
 Every sound is an MP3 in `sounds/`, made with ElevenLabs by `tools/make-sounds.js`: an announcer ("Nothing but net!", "Rejected!"), crowd reactions, ball and court effects, the players' babble, yays and oofs, the slot machine and menu sounds, an island ambience loop and a 90-second music loop. Sounds that repeat a lot, like dribbles, rim hits and squeaks, have two or three takes that the game picks between at random. The game levels every clip to the same loudness as it loads, and while a clip is still loading (or if one was never made) it plays the old WebAudio synth version instead.
 
+**No sound on a phone?** Open the game with `#sound` on the end of the address: a line at the bottom shows whether audio is running, how many clips have loaded and whether the iPhone silent-mode workaround (a silent clip, `sounds/silence.wav`, looping while you play) is on.
+
 **Review them** at http://localhost:8000/sounds/ while the game is being served. Every sound is listed with where you hear it and the prompt that made it. Mark any you don't like and the page builds the command to remake them.
 
 To make or remake sounds you need Node 20.6+ and an ElevenLabs API key in `.env.local`. That file is gitignored, and the key never goes into the page. To sign in and save a key there, run `npx -y @elevenlabs/cli@latest onboard init`. Then:

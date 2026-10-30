@@ -140,10 +140,18 @@ async function boot() {
   // Browsers only allow sound after a tap or key press, and iOS is picky about
   // which events count, so try on all of them until audio is running.
   const wake = () => {
-    if (audio.ctx?.state !== 'running') audio.unlock();
+    if (audio.asleep) audio.unlock();
   };
   for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
     window.addEventListener(type, wake, { capture: true, passive: true });
+  }
+  // Open the game with #sound on the end of the address to see what the
+  // sound is doing (handy on a phone, where there are no dev tools).
+  if (location.hash === '#sound') {
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.7);color:#fff;font:12px/1.3 ui-monospace,monospace;pointer-events:none';
+    document.body.appendChild(el);
+    setInterval(() => (el.textContent = audio.status()), 400);
   }
 
   function show(name) {
