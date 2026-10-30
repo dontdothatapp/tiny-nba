@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PLAYER, COURT, BOUNDS, BODY, HEIGHTS, MODS, G, clamp, damp } from './config.js';
 import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, eyeTexture, muzzleTexture, earTexture, furTexture, partColor, shade, soften } from './animals.js';
-import { paintTexture, softBox, UNIT_BOX } from './voxel.js';
+import { mergeParts, paintTexture, softBox, UNIT_BOX } from './voxel.js';
 
 const SOLE = '#ebe0d2';
 const SOCK = '#fbf7f0';
@@ -11,11 +11,22 @@ const NUMBER_FONT = '"Fredoka", "Trebuchet MS", "Arial Rounded MT Bold", sans-se
 // How far a beak (the duck's lower half) drops open for each face.
 const JAW = { happy: 0.5, shock: 0.62, dizzy: 0.3, sad: 0.1 };
 
-const texCache = new Map();
+// Textures and materials every player shares. There's a bounded number of
+// them (two teams, a few numbers, the animals and their furs), so they're
+// kept for good and a rematch builds next to nothing new.
+const cache = new Map();
 const cached = (key, make) => {
-  if (!texCache.has(key)) texCache.set(key, make());
-  return texCache.get(key);
+  if (!cache.has(key)) cache.set(key, make());
+  return cache.get(key);
 };
+
+// Materials: one per colour, one per texture.
+const mat = (c) => cached(`mat|${c}`, () => new THREE.MeshLambertMaterial({ color: c }));
+const tmat = (map) => cached(`tmat|${map.uuid}`, () => new THREE.MeshLambertMaterial({ map }));
+
+// Every player's ring and marker are the same shape; only the colour differs.
+const RING_GEO = new THREE.RingGeometry(0.42, 0.56, 8);
+const MARKER_GEO = new THREE.ConeGeometry(0.16, 0.26, 4);
 
 // Chest art: the number, a star or a lightning bolt, with an optional
 // outline so it reads over stripes.
@@ -50,8 +61,17 @@ function drawArt(ctx, art, number, x, y, size, color, edge) {
 
 // The clothes, painted smooth: a top in the team's colour (a tank, a tee,
 // or an open hoodie over a jersey), sleeves and shorts. It's streetball, so
-// each animal dresses its own way (see `kit` in animals.js).
+// each animal dresses its own way (see `kit` in animals.js). Shared by
+// every player in the same team, number and kit.
 function kitTextures(colors, number, kit) {
+  const { jersey, trim, shorts } = colors;
+  // Numbers painted before the number font has loaded use a stand-in font,
+  // so those are kept apart and the next game paints them again.
+  const font = !document.fonts || document.fonts.check(`600 42px ${NUMBER_FONT}`, String(number));
+  return cached(`kit|${jersey}|${trim}|${shorts}|${number}|${JSON.stringify(kit)}|${font}`, () => paintKit(colors, number, kit));
+}
+
+function paintKit(colors, number, kit) {
   const { jersey, trim } = colors;
   const role = (c) => (c === 'team' ? jersey : c === 'trim' ? trim : c);
   const hoodie = kit.top === 'hoodie';
@@ -267,7 +287,7 @@ function bandTexture(color, stripe) {
 // A baseball cap in the team's colour: a domed crown with seams and a white
 // front panel, a brim curved down at the sides, a button on top, worn at a
 // slight angle.
-function buildCap(parent, at, colors, mat, tmat) {
+function buildCap(parent, at, colors) {
   const crown = colors.jersey;
   const seam = shade(crown, -0.2);
   const g = new THREE.Group();
@@ -329,9 +349,19 @@ const angleDiff = (a, b) => {
 };
 const ease = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 
+// Only blocks big enough for the sun's shadow map (texels of 2 to 4 cm)
+// cast a shadow: chunky ones, stubby tails included, and long ones that
+// aren't paper-thin. Thumbs, noses, inner ears, buckles and whiskers don't:
+// their shadows hide in a bigger block's or are lost between texels.
+function castsShadow(w, h, d) {
+  const min = Math.min(w, h, d);
+  return min >= 0.075 || (min >= 0.03 && Math.max(w, h, d) >= 0.16);
+}
+
 // A rounded box in its own group, so it can be rotated as one piece. Bigger
 // blocks are rounder; tiny details stay crisp. No outlines: the light and
 // the rounded edges shape everything. `shape` passes extra softBox options.
+// It's only recorded here: build() merges it with the rest of its joint.
 function box(parent, w, h, d, mat, x = 0, y = 0, z = 0, { rotX = 0, rotZ = 0, round, shape } = {}) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
@@ -339,13 +369,59 @@ function box(parent, w, h, d, mat, x = 0, y = 0, z = 0, { rotX = 0, rotZ = 0, ro
   const min = Math.min(w, h, d);
   const r = round ?? (min >= 0.08 ? Math.min(0.1, min * 0.28) : 0);
   const geo = r ? softBox(w, h, d, r, { arc: Math.max(...[r].flat()) >= 0.05 ? 2 : 1, ...shape }) : UNIT_BOX;
-  const m = new THREE.Mesh(geo, mat);
-  if (!r) m.scale.set(w, h, d);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  g.add(m);
+  boxes.push({ g, geometry: geo, material: mat, size: [w, h, d], scaled: !r });
   parent.add(g);
   return g;
+}
+
+// The boxes of the player being built, merged at the end of build().
+const boxes = [];
+// Draws nothing on screen: for the meshes that only cast a shadow.
+const SHADOW = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+
+// Merge the recorded boxes into one mesh per joint (a group that moves on
+// its own), one draw per material. Each box rides on the nearest joint above
+// it, placed by the groups in between, which are dropped once they're empty.
+// A joint with more than two materials, or with boxes that cast no shadow,
+// casts it from a second mesh of the boxes that do, in SHADOW: one draw in
+// the shadow map, not one per material. three only draws the shadows of
+// what the camera draws, so that mesh is drawn in the main pass too, but
+// leaves no trace there.
+function mergeJoints(joints) {
+  const byJoint = new Map();
+  for (const b of boxes) {
+    const matrix = new THREE.Matrix4();
+    if (b.scaled) matrix.makeScale(...b.size);
+    let joint = b.g;
+    while (!joints.has(joint)) {
+      joint.updateMatrix();
+      matrix.premultiply(joint.matrix);
+      joint = joint.parent;
+    }
+    if (!byJoint.has(joint)) byJoint.set(joint, []);
+    byJoint.get(joint).push({ ...b, matrix });
+  }
+  for (const [joint, parts] of byJoint) {
+    const { geometry, materials } = mergeParts(parts);
+    const mesh = new THREE.Mesh(geometry, materials);
+    mesh.receiveShadow = true;
+    joint.add(mesh);
+    const casters = parts.filter((p) => castsShadow(...p.size));
+    if (casters.length === parts.length && materials.length <= 2) mesh.castShadow = true;
+    else if (casters.length) {
+      const shadow = new THREE.Mesh(mergeParts(casters.map((p) => ({ ...p, material: SHADOW }))).geometry, SHADOW);
+      shadow.castShadow = true;
+      joint.add(shadow);
+    }
+  }
+  for (const b of boxes) {
+    for (let g = b.g; !joints.has(g) && !g.children.length; ) {
+      const parent = g.parent;
+      g.removeFromParent();
+      g = parent;
+    }
+  }
+  boxes.length = 0;
 }
 
 export class Player {
@@ -403,11 +479,14 @@ export class Player {
     const fur = def.furs[(seed * 7 + 3) % def.furs.length];
     this.species = species;
     this.fur = fur;
-    const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
-    const tmat = (map) => new THREE.MeshLambertMaterial({ map });
-    // Side materials, with a front whose texture changes with the face.
+    // What this player makes for itself, freed by dispose(). Everything else
+    // comes from the shared caches.
+    this.owned = [];
+    // Side materials, with a front whose texture changes with the face. The
+    // front is this player's own, so each player pulls its own faces.
     const fronted = (sides, make) => {
-      const front = tmat(make('normal'));
+      const front = new THREE.MeshLambertMaterial({ map: make('normal') });
+      this.owned.push(front);
       this.looks.push({ mat: front, make });
       const m = Array.isArray(sides) ? [...sides] : Array(6).fill(sides);
       m[4] = front;
@@ -537,7 +616,7 @@ export class Player {
       const on = { head: [head], torso: [torso], arms: this.arms, arm0: [this.arms[0]], arm1: [this.arms[1]] }[item.on];
       const at = [item.at[0], item.at[1] + (item.on === 'head' ? HEAD.h / 2 : 0), item.at[2]];
       if (item.hat === 'cap') {
-        buildCap(on[0], at, colors, mat, tmat);
+        buildCap(on[0], at, colors);
         continue;
       }
       const color = paint(item.color);
@@ -547,17 +626,25 @@ export class Player {
 
     // Floor ring and a bobbing marker over the head mark the player you control.
     this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.42, 0.56, 8),
-      new THREE.MeshBasicMaterial({ color: colors.ring, transparent: true, opacity: 0.95, depthWrite: false }),
+      RING_GEO,
+      cached(`ring|${colors.ring}`, () => new THREE.MeshBasicMaterial({ color: colors.ring, transparent: true, opacity: 0.95, depthWrite: false })),
     );
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.rotation.z = Math.PI / 8;
     this.ring.position.y = 0.03;
     this.ring.visible = false;
     this.ring.renderOrder = 3;
-    this.marker = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.26, 4), new THREE.MeshBasicMaterial({ color: colors.ring }));
+    this.marker = new THREE.Mesh(MARKER_GEO, cached(`marker|${colors.ring}`, () => new THREE.MeshBasicMaterial({ color: colors.ring })));
     this.marker.rotation.x = Math.PI;
     this.marker.visible = false;
+
+    // Everything that doesn't move on its own is merged into the joint it
+    // hangs from.
+    const joints = new Set([root, body, torso, head, this.chest, this.tail, ...this.legs, ...this.arms]);
+    for (const j of this.tailJoints) joints.add(j.g);
+    for (const e of this.ears) joints.add(e.g);
+    if (this.jaw) joints.add(this.jaw.g);
+    mergeJoints(joints);
 
     root.scale.setScalar(BODY);
     this.root = root;
@@ -566,6 +653,13 @@ export class Player {
     this.head = head;
     this.group = new THREE.Group();
     this.group.add(root, this.ring, this.marker);
+  }
+
+  // Frees what this player made for itself once it's out of the scene. The
+  // shared textures, materials and geometry stay for the next game.
+  dispose() {
+    for (const r of this.owned) r.dispose();
+    this.owned = [];
   }
 
   setHighlight(on) {

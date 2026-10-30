@@ -339,7 +339,10 @@
     }
 
     setCast(cast) {
-      for (const c of this.cast) this.scene.remove(c.p.group, c.ball.mesh);
+      for (const c of this.cast) {
+        this.scene.remove(c.p.group, c.ball.mesh);
+        c.p.dispose();
+      }
       this.cast = cast;
       for (const c of cast) this.scene.add(c.p.group, c.ball.mesh);
     }

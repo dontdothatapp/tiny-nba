@@ -106,7 +106,10 @@ export class Game {
   }
 
   start({ mode = '1v1', difficulty = 'pro', target = 11, demo = false }) {
-    for (const p of this.players) this.scene.remove(p.group);
+    for (const p of this.players) {
+      this.scene.remove(p.group);
+      p.dispose();
+    }
     Object.assign(MODS, MOD_DEFAULTS);
     this.slot.close();
     this.fx.clear();

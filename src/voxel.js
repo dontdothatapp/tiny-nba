@@ -149,6 +149,35 @@ export function flat(color, extra = {}) {
 
 export const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 
+// A mesh with a list of materials draws once per group, and a box has a
+// group per side, even when four sides share a material. This regroups the
+// sides by material, so [side, side, top, bottom, side, side] draws 3 times,
+// not 6. The new geometry shares the box's vertex buffers (only the index is
+// new) and is cached by which sides match, not by the materials themselves,
+// so every player shares it. Returns { geometry, material } for a mesh.
+export function byMaterial(geometry, materials) {
+  if (!Array.isArray(materials)) return { geometry, material: materials };
+  const unique = [...new Set(materials)];
+  if (unique.length === 1) return { geometry, material: unique[0] };
+  const slots = materials.map((m) => unique.indexOf(m));
+  const regrouped = cached(`groups|${geometry.uuid}|${slots}`, () => {
+    const g = new THREE.BufferGeometry();
+    for (const name in geometry.attributes) g.setAttribute(name, geometry.attributes[name]);
+    const src = geometry.index.array;
+    const index = [];
+    unique.forEach((_, u) => {
+      const start = index.length;
+      for (const side of geometry.groups) if (slots[side.materialIndex] === u) index.push(...src.subarray(side.start, side.start + side.count));
+      g.addGroup(start, index.length - start, u);
+    });
+    g.setIndex(index);
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    return g;
+  });
+  return { geometry: regrouped, material: unique };
+}
+
 // UVs projected flat onto each side, in BoxGeometry's side order and
 // orientation, so a texture covers a whole side, bevel and all.
 const SIDE_UV = [
@@ -223,6 +252,61 @@ export function softBox(w, h, d, r, { arc = 1, mid = 1, top, dome = 0 } = {}) {
     }
     return g;
   });
+}
+
+// Boxes that move together, merged into one geometry so they draw as one
+// mesh. Each part is { geometry, material, matrix }: one material, or one
+// per group of its geometry, and the matrix that puts it in place. Faces
+// are grouped by material (one group per distinct material, in the order
+// they first appear), so the mesh costs one draw per material. Pass the
+// returned materials to the mesh. The geometry is cached by the exact
+// parts and which faces share a material, so models built alike share it.
+export function mergeParts(parts) {
+  const materials = [];
+  const slots = parts.map(({ geometry, material }) =>
+    geometry.groups.map(({ materialIndex }) => {
+      const m = Array.isArray(material) ? material[materialIndex] : material;
+      const i = materials.indexOf(m);
+      return i < 0 ? materials.push(m) - 1 : i;
+    }),
+  );
+  const key = parts.map((p, i) => `${p.geometry.id}|${p.matrix.elements}|${slots[i]}`).join(';');
+  const geometry = cached(`merge|${key}`, () => {
+    const count = parts.reduce((n, p) => n + p.geometry.attributes.position.count, 0);
+    const pos = new Float32Array(count * 3);
+    const nor = new Float32Array(count * 3);
+    const uv = new Float32Array(count * 2);
+    const bySlot = materials.map(() => []);
+    const v = new THREE.Vector3();
+    const normalMatrix = new THREE.Matrix3();
+    let base = 0;
+    parts.forEach(({ geometry: g, matrix }, i) => {
+      const { position, normal } = g.attributes;
+      normalMatrix.getNormalMatrix(matrix);
+      for (let j = 0; j < position.count; j++) {
+        v.fromBufferAttribute(position, j).applyMatrix4(matrix).toArray(pos, (base + j) * 3);
+        v.fromBufferAttribute(normal, j).applyMatrix3(normalMatrix).normalize().toArray(nor, (base + j) * 3);
+      }
+      uv.set(g.attributes.uv.array, base * 2);
+      g.groups.forEach(({ start, count: n }, k) => {
+        const out = bySlot[slots[i][k]];
+        for (let j = start; j < start + n; j++) out.push(g.index.getX(j) + base);
+      });
+      base += position.count;
+    });
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    let start = 0;
+    bySlot.forEach((list, slot) => {
+      merged.addGroup(start, list.length, slot);
+      start += list.length;
+    });
+    merged.setIndex(bySlot.flat());
+    return merged;
+  });
+  return { geometry, materials };
 }
 
 // A smooth (not pixel-art) canvas texture, for faces and clothes.

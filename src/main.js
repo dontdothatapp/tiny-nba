@@ -345,7 +345,7 @@ async function boot() {
   requestAnimationFrame(frame);
 
   // Exposed for automated smoke tests.
-  window.__tinyHoops = { game, startGame, settings, show, input };
+  window.__tinyHoops = { game, startGame, settings, show, input, renderer };
 }
 
 boot();

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { COURT, HOOPS, MODS, damp } from './config.js';
-import { BLOCK, UNIT_BOX, rng, lambert, flat, pixelTexture, toTexture, speckle } from './voxel.js';
+import { BLOCK, UNIT_BOX, byMaterial, rng, lambert, flat, pixelTexture, toTexture, speckle } from './voxel.js';
 import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, partColor } from './animals.js';
 import { addLights } from './lighting.js';
 
@@ -119,8 +119,14 @@ function arcRibbon() {
   return mesh;
 }
 
+// An InstancedMesh whose box sides draw once per material, not once per side.
+function instancedMesh(geo, mat, count) {
+  const { geometry, material } = byMaterial(geo, mat);
+  return new THREE.InstancedMesh(geometry, material, count);
+}
+
 function instanced(geo, mat, list, { cast = false, receive = true, colors = null } = {}) {
-  const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
+  const m = instancedMesh(geo, mat, Math.max(1, list.length));
   const mtx = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const col = new THREE.Color();
@@ -435,7 +441,7 @@ function buildFloatingRocks(group) {
   ];
   const rocks = spots.map(([x, z, y]) => ({ x, y, z, s: 0.7 + r() * 0.9, ph: r() * 6, spin: r() * Math.PI }));
   const side = lambert(BLOCK.grassSide());
-  const tops = new THREE.InstancedMesh(UNIT_BOX, [side, side, lambert(BLOCK.grassTop()), lambert(BLOCK.dirt()), side, side], rocks.length);
+  const tops = instancedMesh(UNIT_BOX, [side, side, lambert(BLOCK.grassTop()), lambert(BLOCK.dirt()), side, side], rocks.length);
   const under = new THREE.InstancedMesh(UNIT_BOX, lambert(BLOCK.clay()), rocks.length * 2);
   group.add(tops, under);
   const m = new THREE.Matrix4();
@@ -623,7 +629,8 @@ function buildHoop() {
     rect(18, 6, 1, 8, '#f07a3e');
   });
   const white = lambert(BLOCK.whitePlanks());
-  const boardMesh = new THREE.Mesh(UNIT_BOX, [white, white, white, white, lambert(boardTex), white]);
+  const { geometry, material } = byMaterial(UNIT_BOX, [white, white, white, white, lambert(boardTex), white]);
+  const boardMesh = new THREE.Mesh(geometry, material);
   boardMesh.scale.set(board.halfW * 2, bh, 0.1);
   boardMesh.position.set(0, board.bottom + bh / 2, board.z - 0.05);
   for (const m of [pole, arm, base, boardMesh]) {
@@ -747,7 +754,7 @@ function buildCrowd(group, seats) {
     const fur = def.furs[Math.floor(r() * def.furs.length)];
     // Face the half where the game is, with a little wobble.
     const yaw = Math.atan2(0 - seat.x, 6 - seat.z) + (r() - 0.5) * 0.3;
-    fans.push({ ...seat, species, fur, yaw, shirt: SHIRTS[Math.floor(r() * SHIRTS.length)], phase: r() * 6, rate: 5 + r() * 4, hype: 0.5 + r() * 0.8 });
+    fans.push({ ...seat, species, fur, yaw, shirt: SHIRTS[Math.floor(r() * SHIRTS.length)], phase: r() * 6, rate: 5 + r() * 4, hype: 0.5 + r() * 0.8, lift: 0 });
   }
   const bodies = new THREE.InstancedMesh(UNIT_BOX, flat('#ffffff'), fans.length);
   bodies.castShadow = true;
@@ -774,7 +781,7 @@ function buildCrowd(group, seats) {
     if (!list.length) continue;
     const white = flat('#ffffff');
     const faceMat = new THREE.MeshLambertMaterial({ map: faceTexture(name, 'normal') });
-    heads[name] = { mesh: new THREE.InstancedMesh(UNIT_BOX, [white, white, white, white, faceMat, white], list.length), list };
+    heads[name] = { mesh: instancedMesh(UNIT_BOX, [white, white, white, white, faceMat, white], list.length), list };
     group.add(heads[name].mesh);
     parts[name] = SPECIES[name].parts.map((p) => {
       const mesh = new THREE.InstancedMesh(UNIT_BOX, flat('#ffffff'), list.length);
@@ -809,35 +816,47 @@ function buildCrowd(group, seats) {
     m.compose(v, q, sc.set(sx * S, sy * S, sz * S));
     mesh.setMatrixAt(i, m);
   };
+  // Bodies, heads and head parts only ever bob straight up, so place them once
+  // and keep each one's resting height. update() just adds the bob to it.
+  const bobbing = [];
+  const bob = (mesh, list) => {
+    const a = mesh.instanceMatrix.array;
+    const baseY = new Float32Array(list.length);
+    for (let i = 0; i < list.length; i++) baseY[i] = a[i * 16 + 13];
+    bobbing.push({ mesh, list, baseY });
+  };
+  fans.forEach((f, i) => place(bodies, i, f, 0, 0, 0.35, 0, 0.6, 0.7, 0.42));
+  bob(bodies, fans);
+  const hy = 0.7 + HEAD.h / 2;
+  for (const name in heads) {
+    heads[name].list.forEach((f, i) => {
+      place(heads[name].mesh, i, f, 0, 0, hy, 0, HEAD.w, HEAD.h, HEAD.d);
+      for (const { mesh, p } of parts[name]) place(mesh, i, f, 0, p.at[0], hy + p.at[1], p.at[2], ...p.size, p.rotZ || 0);
+    });
+    bob(heads[name].mesh, heads[name].list);
+    for (const { mesh } of parts[name]) bob(mesh, heads[name].list);
+  }
   const crowd = {
     cheer(level = 1) {
       excite = Math.min(1.4, excite + level);
     },
     update(t, dt) {
       excite = Math.max(0, excite - dt * 0.45);
-      const lift = (f) => Math.max(0, Math.sin(t * f.rate + f.phase)) * (0.03 + excite * 0.45 * f.hype);
-      fans.forEach((f, i) => place(bodies, i, f, lift(f), 0, 0.35, 0, 0.6, 0.7, 0.42));
+      for (const f of fans) f.lift = Math.max(0, Math.sin(t * f.rate + f.phase)) * (0.03 + excite * 0.45 * f.hype);
+      for (const { mesh, list, baseY } of bobbing) {
+        const a = mesh.instanceMatrix.array;
+        for (let i = 0; i < list.length; i++) a[i * 16 + 13] = baseY[i] + list[i].lift;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      // The signs also sway, so they're placed in full.
       for (const f of signers) {
-        const l = lift(f) + Math.max(0, Math.sin(t * 3 + f.phase)) * 0.15;
+        const l = f.lift + Math.max(0, Math.sin(t * 3 + f.phase)) * 0.15;
         const wave = Math.sin(t * 4 + f.phase) * (0.15 + excite * 0.2);
         place(sticks, f.sign, f, l, 0.42, 1.55, 0.18, 0.06, 0.9, 0.06, wave);
         place(boards, f.sign, f, l, 0.42 - Math.sin(wave) * 0.45, 2.05, 0.2, 0.75, 0.56, 0.05, wave);
       }
       sticks.instanceMatrix.needsUpdate = true;
       boards.instanceMatrix.needsUpdate = true;
-      for (const name in heads) {
-        heads[name].list.forEach((f, i) => {
-          const l = lift(f);
-          const hy = 0.7 + HEAD.h / 2;
-          place(heads[name].mesh, i, f, l, 0, hy, 0, HEAD.w, HEAD.h, HEAD.d);
-          for (const { mesh, p } of parts[name]) place(mesh, i, f, l, p.at[0], hy + p.at[1], p.at[2], ...p.size, p.rotZ || 0);
-        });
-      }
-      bodies.instanceMatrix.needsUpdate = true;
-      for (const name in heads) {
-        heads[name].mesh.instanceMatrix.needsUpdate = true;
-        for (const { mesh } of parts[name]) mesh.instanceMatrix.needsUpdate = true;
-      }
     },
   };
   crowd.update(0, 0);
