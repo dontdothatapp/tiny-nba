@@ -97,7 +97,7 @@ The first level takes 5 bells and each one after that 3 more, so a game to 11 us
 
 **Rules (FIBA 3x3, simplified):** inside the arc is 1 point, beyond it 2.
 
-- **1 on 1** is played on one half. The shot clock is 12 seconds. After a made basket the other team checks the ball at the top. After a steal or a defensive rebound, take the ball back past the arc before you shoot.
+- **1 on 1** is played on one half. The shot clock is 12 seconds. After a made basket the other team checks the ball at the top. After a steal or a defensive rebound, take the ball back past the arc before you shoot. If you win it straight back before the other team has cleared it, you don't have to: it's still your attack.
 - **3 on 3** uses the whole court. You attack the near hoop and the CPU the far one. The game starts at centre court; after a basket the other team inbounds under its own hoop and brings it up, with a 20-second shot clock. Steals and rebounds just go the other way.
 
 ## Controls

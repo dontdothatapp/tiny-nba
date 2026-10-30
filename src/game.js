@@ -494,9 +494,11 @@ export class Game {
     p.squash = Math.max(p.squash, 0.45);
     if (p.team !== this.offense) {
       this.offense = p.team;
-      // Half court: take it back past the arc. Full court: just go the
+      // Half court: take it back past the arc, unless the other team never
+      // cleared it either (you won it back before they got it out), in
+      // which case it's still yours to attack. Full court: just go the
       // other way.
-      this.needsClear = !this.full;
+      this.needsClear = !this.full && !this.needsClear;
       this.shotClock = this.clockLen;
     } else if (this.resetClockOnGrab) {
       this.shotClock = this.clockLen;
