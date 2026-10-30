@@ -81,7 +81,11 @@ The first level takes 5 bells and each one after that 3 more, so a game to 11 us
 
 **Steals.** A dribbler keeps the ball on the side away from you. Get close and a ring appears under them: **green** means the ball is on your side and a steal will almost always work, **amber** means it's shielded. Harder CPUs move the ball away faster. A miss (WHIFF!) leaves you off balance for a moment, and the steal button shows its cooldown.
 
-**Jinx and blocks.** When the CPU shoots and you're right on top of the shooter, and their last reel could still swing it, you get to stop that reel. Land a dud and the shot misses. When the jinx can't change it, or the CPU goes up for a dunk next to you, the jump button flashes **BLOCK!**: jump as they go up. Mistimed blocks tell you why: TOO EARLY, TOO LATE or TOO FAR. The CPU can block your dunks, but never your jump shots (you beat the reels for those).
+**Dash.** Away from the dribbler, the same button is **DASH**: a short burst of speed towards where you're steering (or the ball, if you're not), with a cooldown. Press it in the air and you dash the moment you land, so a missed rebound doesn't leave you stranded.
+
+**Rebounds.** A loose ball shows a ring on the floor where it's coming down: **orange** while it's still out of reach, **green** once it's low enough to catch. Step into the ring and the ball is yours, no button needed. A ball rolling along the floor gets scooped up from a little further. When a ball is too high to reach, the jump button glows: jump to grab it, and you can steer in the air.
+
+**Jinx and blocks.** When the CPU shoots and you're right on top of the shooter, and their last reel could still swing it, you get to stop that reel. Land a dud and the shot misses, and if you're close to the shooter it can be a block instead: you leap and swat it away (likelier the closer you are, and if you're already in the air). When the jinx can't change it, or the CPU goes up for a dunk next to you, the jump button flashes **BLOCK!**: jump as they go up. Mistimed blocks tell you why: TOO EARLY, TOO LATE or TOO FAR. The CPU can block your dunks, but never your jump shots (you beat the reels for those).
 
 **Heat and fire.** Every basket fills your heat bar (big overkills fill it faster). Fill it and you're on fire: flames show up on your reels as wild symbols for your next three shots, or until the other team scores.
 
@@ -103,7 +107,7 @@ The first level takes 5 bells and each one after that 3 more, so a game to 11 us
 | Move | WASD / arrow keys | Left thumb, anywhere on the left half | Left stick / d-pad |
 | Shoot, stop a reel, jinx | `Space` | **SHOOT** / **STOP** / **JINX** | A |
 | Dunk | Near the rim, `Space` | **DUNK** | A |
-| Juke / Steal | `Shift` | **JUKE** / **STEAL** | X |
+| Juke / Steal / Dash | `Shift` | **JUKE** / **STEAL** / **DASH** | X |
 | Pass (3 on 3) | `E` (aims with your movement) | **PASS** | B |
 | Jump / Block | `Space` | **JUMP** / **BLOCK!** | A |
 | Pick a bonus | `1` `2` `3`, or arrows and `Enter` | Tap a card | |
@@ -124,9 +128,9 @@ Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass. Movement is 
 | `src/player.js`, `src/animals.js` | Chibi animal players (big rounded head, short body, mitten hands, chunky sneakers) with painted faces and expressions, tails, and a streetball outfit each in the team's colour (tanks, tees, a hoodie; stripes, socks, shoe colours) plus gear (sweatbands, a cap, a backpack); procedural animation (gait, stance, celebrations, squash and stretch). |
 | `src/lighting.js` | The light rig the game and the player review page share: warm key sun, sky and floor fill, rim light, soft shadows and tone mapping. |
 | `players/` | The player review page: every animal, fur, pose and face, drawn with `src/player.js`. |
-| `src/court.js`, `src/voxel.js` | The floating island, full-size pixel-plank court with both hoops, bleachers and crowd, pond and waterfall, bunting, butterflies, trees, clouds and sky islands; the pixel-texture, painted-texture and rounded-box helpers they use. |
+| `src/court.js`, `src/voxel.js` | The floating island (cliffs with hanging vines, a rocky underside, floating rocks and a sea of cloud below), full-size pixel-plank court with both hoops, bleachers and crowd, pond and waterfall, bunting, butterflies, trees, clouds and sky islands; the pixel-texture, painted-texture and rounded-box helpers they use. |
 | `src/ball.js`, `src/fx.js` | Ball physics against both hoops (rim, board, net, floor) and the voxel particle effects. |
 | `src/camera.js` | Diorama camera that frames the hoop, the ball and your player (and the whole court on the menu), follows play the length of the court in 3 on 3, with zoom punches and shake. |
 | `src/input.js` | Keyboard, touch joystick/buttons and gamepad. |
-| `src/ui.js`, `src/audio.js`, `src/icons.js` | HUD (score, level bar, bonus tiles, button cues) and popups; loading, levelling and playing every sound, the music and ambience loops, and the synth stand-ins; the 12×12 pixel icons. |
+| `src/ui.js`, `src/audio.js`, `src/icons.js` | HUD (score, level bar, button cues) and popups; loading, levelling and playing every sound, the music and ambience loops, and the synth stand-ins; the 12×12 pixel icons. |
 | `tools/make-sounds.js`, `sounds/` | Every sound's prompt, and the script that makes them with ElevenLabs (`npm run sounds`); the MP3s, their index and the review page. |

@@ -56,6 +56,11 @@ export const PLAYER = {
   blockJumpV: 5.6,
   reach: 2.15, // standing grab height
   dunkRange: 2.5,
+  grabRadius: 0.85, // a loose ball this close (and low enough) is yours
+  airControl: 0.4, // how much you can steer in a jump
+  dashSpeed: 10, // the dash: a burst of speed to get back into the play
+  dashTime: 0.3,
+  dashCool: 1.2,
 };
 
 export const SHOT_CLOCK = 12;
@@ -103,6 +108,12 @@ export const DEFENSE = {
   blockRange: 1.15, // horizontal reach of a block
   blockHeight: 0.6, // how far below the ball your hands may be
   blockAlert: 3.2, // CPU shots and dunks this close flash BLOCK
+  // Win a jinx close to the shooter and it can be a block instead of a miss:
+  // likelier the closer you are, and if you're already in the air.
+  jinxBlockRange: 2.1,
+  jinxBlockNear: 0.85,
+  jinxBlockFar: 0.25,
+  jinxBlockAir: 0.2,
 };
 
 // Levels: bells fill your level bar, and each full bar lets you pick a

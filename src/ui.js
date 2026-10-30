@@ -22,15 +22,12 @@ export class UI {
     this.eventTag = $('#event-tag');
     this.btn = { a: $('#btn-a'), b: $('#btn-b'), c: $('#btn-c') };
     this.hint = $('#keys-hint');
-    this.charmRows = [$('#charms0'), $('#charms1')];
     this.lvBox = $('#lvbox');
     this.lvEl = $('#lv');
     this.lvFill = $('#lvfill');
     this.lvText = $('#lvtext');
     this.lastLv = '';
     this.heatEls = [$('.s0 .heat b'), $('.s1 .heat b')];
-    this.tipEl = $('#charm-tip');
-    this.tipTimer = 0;
     $('#bells-ico').style.backgroundImage = `url(${iconURL('bell')})`;
     this.pops = [];
     this.bannerTimer = 0;
@@ -86,36 +83,6 @@ export class UI {
 
   setFire(team, on) {
     this.sideEls[team].classList.toggle('fire', on);
-  }
-
-  setCharms(team, charms) {
-    const row = this.charmRows[team];
-    row.innerHTML = '';
-    for (const c of charms) {
-      const el = document.createElement('button');
-      el.className = `charm-tile${c.level > 1 ? ' lv2' : ''}`;
-      el.style.backgroundImage = `url(${iconURL(c.def.icon)})`;
-      const lv = c.level > 1 ? ' LV 2' : '';
-      el.setAttribute('aria-label', `${c.def.name}${lv}: ${c.def.text(c.level)}`);
-      if (c.level > 1) el.innerHTML = '<i class="pip">2</i>';
-      el.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        this.tipEl.innerHTML = `<b>${c.def.name}${lv}</b><br>${c.def.text(c.level)}`;
-        this.tipEl.hidden = false;
-        this.tipTimer = 2.6;
-      });
-      row.appendChild(el);
-      c.el = el;
-    }
-  }
-
-  // A charm just did something during the count: make it wiggle.
-  charmTrigger(team, charm) {
-    const el = charm.el;
-    if (!el || !el.isConnected) return;
-    el.classList.remove('wiggle');
-    void el.offsetWidth;
-    el.classList.add('wiggle');
   }
 
   // The level bar: bells towards the next level, or a level-up waiting to
@@ -223,10 +190,6 @@ export class UI {
       const s = this.project(p.pos, camera);
       p.el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px)`;
     }
-    if (this.tipTimer > 0) {
-      this.tipTimer -= dt;
-      if (this.tipTimer <= 0) this.tipEl.hidden = true;
-    }
     if (this.bannerTimer > 0) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.bannerEl.classList.remove('show');
@@ -246,26 +209,28 @@ export class UI {
       const blocked = game.needsClear && game.offense === p.team;
       ctx = `o|${dunk ? 'DUNK' : 'SHOOT'}|${blocked ? 1 : 0}|${game.size > 1 ? 1 : 0}`;
     } else {
-      ctx = `d|${game.cue.block ? 'BLOCK!' : 'JUMP'}`;
+      // B swipes at a dribbler in reach; anywhere else it dashes.
+      ctx = `d|${game.cue.block ? 'BLOCK!' : 'JUMP'}|0|0|${game.cue.canSteal ? 'STEAL' : 'DASH'}`;
     }
     // Glows: STEAL when the ring is green, BLOCK when a shot is going up
-    // next to you. The steal button also shows its cooldown.
+    // next to you, JUMP under a high loose ball. B shows its cooldown.
     const def = ctx[0] === 'd';
-    this.btn.a.classList.toggle('hot', def && game.cue.block);
+    const stealing = def && game.cue.canSteal;
+    this.btn.a.classList.toggle('hot', def && (game.cue.block || game.cue.jump));
     this.btn.b.classList.toggle('hot', def && game.cue.steal);
-    const cool = def ? p.cool.steal / DEFENSE.stealCool : 0;
+    const cool = !def ? 0 : stealing ? p.cool.steal / DEFENSE.stealCool : p.cool.dash / PLAYER.dashCool;
     this.btn.b.style.setProperty('--cool', cool.toFixed(2));
     this.btn.b.classList.toggle('cooling', cool > 0.02);
     if (ctx === this.lastCtx) return;
     this.lastCtx = ctx;
-    const [side, aLabel, blocked, pass] = ctx.split('|');
+    const [side, aLabel, blocked, pass, bLabel] = ctx.split('|');
     const slot = side === 's';
     const offense = side === 'o';
     this.btn.a.querySelector('span').textContent = aLabel;
     this.btn.a.classList.toggle('dim', blocked === '1');
     this.btn.a.classList.toggle('def', side === 'd');
     this.btn.a.classList.toggle('reeling', slot);
-    this.btn.b.querySelector('span').textContent = offense ? 'JUKE' : 'STEAL';
+    this.btn.b.querySelector('span').textContent = offense ? 'JUKE' : bLabel || 'STEAL';
     this.btn.b.classList.toggle('def', !offense);
     this.btn.b.hidden = slot;
     this.btn.c.hidden = !(offense && pass === '1');
@@ -277,7 +242,10 @@ export class UI {
       else if (offense) {
         const shoot = aLabel === 'DUNK' ? '<b>Space</b> dunk' : '<b>Space</b> shoot (spin the reels)';
         this.hint.innerHTML = `${shoot} · <b>Shift</b> juke${pass === '1' ? ' · <b>E</b> pass' : ''}`;
-      } else this.hint.innerHTML = `<b>Space</b> ${aLabel === 'JUMP' ? 'jump' : 'block'} · <b>Shift</b> steal (when the ring is green)`;
+      } else {
+        const b = bLabel === 'STEAL' ? 'steal (when the ring is green)' : 'dash';
+        this.hint.innerHTML = `<b>Space</b> ${aLabel === 'JUMP' ? 'jump' : 'block'} · <b>Shift</b> ${b}`;
+      }
     }
   }
 }

@@ -24,6 +24,7 @@ import {
   rand,
   pick,
   damp,
+  G,
 } from './config.js';
 import { Player } from './player.js';
 import { Ball } from './ball.js';
@@ -49,6 +50,8 @@ const EVENTS = [
 const EVENT_LENGTH = 3; // possessions
 
 function buzz(ms) {
+  // Browsers refuse (and log an error) before the first tap, as in the demo.
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   try {
     navigator.vibrate?.(ms);
   } catch {
@@ -88,8 +91,18 @@ export class Game {
     this.stealRing.renderOrder = 3;
     this.stealRing.visible = false;
     scene.add(this.stealRing);
+    // Where a loose ball is coming down: step into it to grab the ball. It
+    // turns green once the ball is low enough to catch.
+    this.reboundRing = new THREE.Mesh(
+      new THREE.RingGeometry(PLAYER.grabRadius - 0.2, PLAYER.grabRadius, 32),
+      new THREE.MeshBasicMaterial({ color: '#ff8a3d', transparent: true, opacity: 0.8, depthWrite: false }),
+    );
+    this.reboundRing.rotation.x = -Math.PI / 2;
+    this.reboundRing.renderOrder = 3;
+    this.reboundRing.visible = false;
+    scene.add(this.reboundRing);
     this.blockAlert = null;
-    this.cue = { steal: false, block: false };
+    this.cue = { steal: false, block: false, canSteal: false, jump: false };
   }
 
   start({ mode = '1v1', difficulty = 'pro', target = 11, demo = false }) {
@@ -157,9 +170,8 @@ export class Game {
     this.ui.setHeat(0, 0);
     this.ui.setHeat(1, 0);
     this.stealRing.visible = false;
+    this.reboundRing.visible = false;
     this.blockAlert = null;
-    this.ui.setCharms(0, this.teams[0].charms);
-    this.ui.setCharms(1, this.teams[1].charms);
     this.syncLevel();
     this.setupCheck(demo ? (Math.random() < 0.5 ? 0 : 1) : 0, true);
   }
@@ -221,9 +233,6 @@ export class Game {
       if (!offer) continue;
       takeOffer(team.charms, offer);
       picks.push(offer);
-      const c = team.charms.find((x) => x.def === offer.def);
-      this.ui.setCharms(team.idx, team.charms);
-      this.ui.charmTrigger(team.idx, c);
     }
     return picks;
   }
@@ -248,8 +257,6 @@ export class Game {
       done: (offer) => {
         you.pending--;
         takeOffer(you.charms, offer);
-        this.ui.setCharms(0, you.charms);
-        this.ui.charmTrigger(0, you.charms.find((c) => c.def === offer.def));
         this.syncLevel();
         this.paused = false;
         // Two level-ups at once: pick again.
@@ -558,7 +565,13 @@ export class Game {
         p.pendingJump -= dt;
         if (p.pendingJump < 0) this.jump(p);
       }
+      // A dash pressed in the air goes as soon as you land.
+      if (p.dashQueued && !p.airborne && !p.action) {
+        if (this.time - p.dashQueued < 1.2) this.dash(p, p.intent);
+        p.dashQueued = 0;
+      }
       const a = p.action;
+      if (a?.type === 'shot' && a.blockBy && !a.released && a.t >= a.blockAt) this.blockJumper(p, a.blockBy);
       if (a?.type === 'shot' && a.aiResult && !a.released && a.t >= a.aiRelease) {
         // You can block a CPU jump shot you didn't get to jinx.
         const q = this.findBlocker(p, this.ball.pos, { jumpShot: true });
@@ -602,7 +615,8 @@ export class Game {
     }
     if (input.b.pressed) {
       if (p.hasBall) this.juke(p, p.intent);
-      else this.steal(p);
+      else if (this.canSteal(p)) this.steal(p);
+      else this.dash(p, p.intent);
     }
     if (input.c.pressed && p.hasBall) this.pass(p, p.intent);
   }
@@ -692,7 +706,6 @@ export class Game {
     const team = this.teams[p.team];
     const counts = stripCounts(team.charms, { fire: team.fire > 0 });
     const score = (syms) => scoreShot(syms, ctx);
-    const onCharm = (c) => this.ui.charmTrigger(p.team, c);
     this.slotShooter = p;
     this.ui.hideBanner();
 
@@ -708,7 +721,6 @@ export class Game {
         speeds: [base, base * 1.08, base * 1.16],
         slip: this.diff.slip + this.teamSum(team, 'slip'),
         score,
-        onCharm,
         onDone: (syms, res) => this.resolveShot(p, res, { syms }),
       });
       return;
@@ -736,8 +748,10 @@ export class Game {
           preset: [syms[0], syms[1], null],
           aiSlip: this.diffFor(p).aiSlip,
           score,
-          onCharm,
-          onDone: (s2, res) => this.resolveShot(p, res, { jinxer: j, syms: s2 }),
+          onDone: (s2, res) => {
+            if (!res.made && this.jinxBlock(p, j)) return;
+            this.resolveShot(p, res, { jinxer: j, syms: s2 });
+          },
         });
         j.setExpression('shock', 1.5);
         this.audio.babble('jinx it', 520);
@@ -1144,6 +1158,55 @@ export class Game {
     this.onBlock(q, 'BLOCKED!');
   }
 
+  // Is there a dribbler close enough to swipe at? Otherwise the same button dashes.
+  canSteal(p) {
+    const b = this.ball;
+    return b.state === 'held' && b.holder.team !== p.team && this.stealable(p, b.holder).inRange;
+  }
+
+  // A burst of speed to get back into the play: towards where you're
+  // steering, or the ball if you're not. Pressed in the air, it goes as you land.
+  dash(p, dir) {
+    if (p.cool.dash > 0 || p.hasBall) return;
+    if (p.airborne || (p.action && p.action.type !== 'reach')) {
+      if (p.airborne) p.dashQueued = this.time;
+      return;
+    }
+    let dx = dir.x;
+    let dz = dir.z;
+    if (Math.hypot(dx, dz) < 0.2) {
+      dx = this.ball.pos.x - p.pos.x;
+      dz = this.ball.pos.z - p.pos.z;
+    }
+    const l = Math.hypot(dx, dz);
+    if (l < 0.01) return;
+    p.cool.dash = PLAYER.dashCool;
+    p.action = { type: 'dash', t: 0, dur: PLAYER.dashTime, dx: dx / l, dz: dz / l };
+    p.facing = Math.atan2(dx, dz);
+    this.fx.dust(p.pos, 1);
+    this.audio.squeak(1);
+    this.audio.whiff();
+  }
+
+  // You won the jinx: up close, it can be a block instead of a plain miss.
+  // You leap, and a moment later the ball is swatted away.
+  jinxBlock(shooter, q) {
+    const d = Math.hypot(q.pos.x - shooter.pos.x, q.pos.z - shooter.pos.z);
+    if (d > DEFENSE.jinxBlockRange) return false;
+    const k = d / DEFENSE.jinxBlockRange;
+    const chance = DEFENSE.jinxBlockNear + (DEFENSE.jinxBlockFar - DEFENSE.jinxBlockNear) * k + (q.airborne ? DEFENSE.jinxBlockAir : 0);
+    if (Math.random() >= chance) return false;
+    if (!q.airborne) {
+      if (q.action?.type !== 'reach') q.action = null;
+      this.jump(q);
+    }
+    q.facing = Math.atan2(shooter.pos.x - q.pos.x, shooter.pos.z - q.pos.z);
+    shooter.action.blockBy = q;
+    shooter.action.blockAt = shooter.action.t + (q.airborne && q.vy < 1 ? 0.04 : 0.16);
+    this.teams[q.team].stats.jinxes++;
+    return true;
+  }
+
   juke(p, dir) {
     if (!p.hasBall || p.cool.juke > 0 || p.airborne) return;
     if (p.action && p.action.type !== 'hold') return;
@@ -1412,9 +1475,12 @@ export class Game {
         if (q.cool.grab > 0) continue;
         const t = q.action?.type;
         if (t === 'stumble' || t === 'dunk' || t === 'hang') continue;
+        // Touch it and it's yours: within the ring, below your reach (more
+        // in a jump). A low, rolling ball gets scooped from a bit further.
         const dh = Math.hypot(q.pos.x - b.pos.x, q.pos.z - b.pos.z);
         const reach = q.y + PLAYER.reach + (q.airborne ? 0.45 : 0);
-        if (dh < 0.7 && b.pos.y < reach && dh < bd) {
+        const radius = b.pos.y < 0.9 ? PLAYER.grabRadius + 0.3 : PLAYER.grabRadius;
+        if (dh < radius && b.pos.y < reach && dh < bd) {
           best = q;
           bd = dh;
         }
@@ -1555,7 +1621,10 @@ export class Game {
     const ring = this.stealRing;
     this.cue.steal = false;
     this.cue.block = !!this.blockAlert;
+    this.cue.canSteal = !!c && this.canSteal(c);
+    this.cue.jump = false;
     ring.visible = false;
+    this.updateReboundRing(c);
     if (!c || this.phase !== 'live' || b.state !== 'held' || b.holder.team === c.team) return;
     const h = b.holder;
     const st = this.stealable(c, h);
@@ -1567,6 +1636,38 @@ export class Game {
     ring.material.opacity = st.inRange ? 0.95 : 0.35;
     ring.scale.setScalar(st.exposed ? 1 + Math.sin(this.time * 18) * 0.08 : 1);
     this.cue.steal = st.exposed && ready;
+  }
+
+  // The ring where a loose ball comes down to catching height. Orange while
+  // it's out of reach, green once it's low enough to grab. JUMP glows when a
+  // jump would get a high ball you're standing under.
+  updateReboundRing(c) {
+    const b = this.ball;
+    const ring = this.reboundRing;
+    ring.visible = false;
+    if (this.phase !== 'live' || b.state !== 'loose') return;
+    const g = G * MODS.gravity;
+    const catchY = 1.2;
+    let x = b.pos.x;
+    let z = b.pos.z;
+    if (b.pos.y > catchY) {
+      // Solve y + vy t - g t^2 / 2 = catchY for the falling root.
+      const t = (b.vel.y + Math.sqrt(Math.max(0, b.vel.y * b.vel.y + 2 * g * (b.pos.y - catchY)))) / g;
+      x += b.vel.x * t;
+      z += b.vel.z * t;
+    }
+    x = clamp(x, -BOUNDS.x, BOUNDS.x);
+    z = clamp(z, BOUNDS.z0, BOUNDS.z1);
+    const live = b.pos.y < PLAYER.reach;
+    ring.visible = true;
+    ring.position.set(x, 0.06, z);
+    ring.material.color.set(live ? '#5fe07a' : '#ff8a3d');
+    ring.material.opacity = live ? 0.95 : 0.75;
+    ring.scale.setScalar(live ? 1 + Math.sin(this.time * 16) * 0.07 : 1);
+    if (c && !c.airborne && !c.action) {
+      const dh = Math.hypot(c.pos.x - b.pos.x, c.pos.z - b.pos.z);
+      this.cue.jump = dh < 1.4 && b.pos.y >= PLAYER.reach && b.pos.y < PLAYER.reach + 1.1 && b.vel.y < 1;
+    }
   }
 
   // Per rendered frame: animation and particles (dt already time-scaled).

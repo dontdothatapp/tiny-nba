@@ -363,7 +363,7 @@ export class Player {
     this.intent = { x: 0, z: 0 };
     this.hasBall = false;
     this.action = null;
-    this.cool = { steal: 0, juke: 0, pass: 0, grab: 0 };
+    this.cool = { steal: 0, juke: 0, pass: 0, grab: 0, dash: 0 };
     this.human = false;
     this.brain = {};
     this.speedMult = 1;
@@ -674,7 +674,7 @@ export class Player {
       else if (a.type === 'hold') control = 0;
       else if (a.type === 'celebrate') max *= 0.3;
     }
-    if (this.airborne && (!a || a.type !== 'dunk')) control = Math.min(control, 0.15);
+    if (this.airborne && (!a || a.type !== 'dunk')) control = Math.min(control, a?.type === 'block' ? PLAYER.airControl : 0.15);
 
     if (a && (a.type === 'dunk' || a.type === 'hang')) {
       this.stepDunk(dt);
@@ -696,6 +696,11 @@ export class Player {
         const k = Math.max(0, 1 - a.t / a.dur);
         this.vel.x = this.vel.x * (1 - k) + a.dx * 8 * k;
         this.vel.z = this.vel.z * (1 - k) + a.dz * 8 * k;
+      } else if (a && a.type === 'dash') {
+        // A burst in one direction that eases back into normal running.
+        const k = Math.max(0, 1 - a.t / a.dur) ** 0.7;
+        this.vel.x = this.vel.x * (1 - k) + a.dx * PLAYER.dashSpeed * k;
+        this.vel.z = this.vel.z * (1 - k) + a.dz * PLAYER.dashSpeed * k;
       } else if (a && (a.type === 'steal' || a.type === 'whiff') && a.dx !== undefined) {
         // A quick lunge at the ball.
         const k = Math.max(0, 1 - a.t / 0.14);
@@ -835,6 +840,16 @@ export class Player {
           armRz = 0.35;
           legL = 0.4;
           legR = 0.25;
+          break;
+        case 'dash':
+          // Low and leaning in, arms swept back.
+          lean = 0.55;
+          armL = armR = 0.9;
+          armLz = -0.35;
+          armRz = 0.35;
+          legL = Math.sin(t * 30) * 0.9;
+          legR = -legL;
+          bodyY = -0.04;
           break;
         case 'steal':
         case 'reach':

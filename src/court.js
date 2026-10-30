@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { COURT, HOOPS, MODS, damp } from './config.js';
-import { BLOCK, UNIT_BOX, rng, lambert, flat, pixelTexture, toTexture } from './voxel.js';
+import { BLOCK, UNIT_BOX, rng, lambert, flat, pixelTexture, toTexture, speckle } from './voxel.js';
 import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, partColor } from './animals.js';
 import { addLights } from './lighting.js';
 
@@ -138,6 +138,8 @@ function instanced(geo, mat, list, { cast = false, receive = true, colors = null
 
 // ---------------------------------------------------------------- terrain --
 
+const STONE = () => pixelTexture(16, 16, (g) => speckle(g, ['#8f8a99', '#837e8e', '#9b97a5', '#7a7686', '#a5a1ae'], 19));
+
 function buildIsland(group) {
   const r = rng(42);
   const noise = new Map();
@@ -146,18 +148,23 @@ function buildIsland(group) {
     if (!noise.has(k)) noise.set(k, r());
     return noise.get(k);
   };
-  const shape = (i, j) => Math.abs(i / 17) ** 3.2 + Math.abs((j - 12.5) / 25) ** 3.2;
+  // The near side (towards the camera) ends a few steps past the court, so
+  // you can see the island's edge and the sky under it; the far side runs
+  // on behind the stands and trees.
+  const shape = (i, j) => Math.abs(i / (i < 0 ? 10.6 : 17)) ** 3.6 + Math.abs((j - 12.5) / 24.5) ** 3.2;
+  const underCourt = (i, j) => Math.abs(i) <= 9 && j >= -2 && j <= COURT.length + 3;
   const cells = new Map();
-  for (let i = -18; i <= 18; i++) {
+  for (let i = -12; i <= 18; i++) {
     for (let j = -14; j <= 40; j++) {
-      const sh = shape(i, j) + n(i, j) * 0.12;
+      const sh = Math.min(shape(i, j) + n(i, j) * 0.12, underCourt(i, j) ? 0.97 : 9);
       if (sh >= 1) continue;
       // Gentle hills only behind the stands and on the far right, so they
       // never block the camera.
       let h = 0;
       if ((j <= -7 || j >= 35 || i >= 14) && sh > 0.35) h = n(i + 50, j) < 0.55 ? 1 : 0;
       if ((j <= -9 || j >= 36 || i >= 16) && sh > 0.55 && n(i, j + 50) < 0.4) h = 2;
-      const depth = Math.max(1, Math.round(1 + (1 - sh) * 7 + n(i - 50, j) * 2));
+      // Underneath it narrows into a deep, rocky point.
+      const depth = Math.max(1, Math.round(1 + (1 - sh) ** 0.8 * 13 + n(i - 50, j) * 2));
       cells.set(`${i},${j}`, { i, j, h, depth });
     }
   }
@@ -178,6 +185,9 @@ function buildIsland(group) {
   const grass = [];
   const dirt = [];
   const clay = [];
+  const stone = [];
+  const vines = [];
+  const leaves = [];
   const depthAt = (i, j) => cells.get(`${i},${j}`)?.depth ?? 0;
   for (const c of cells.values()) {
     if (!c.pond) for (let y = 0; y <= c.h; y++) (y === c.h ? grass : dirt).push({ x: c.i, y: y - 0.5, z: c.j });
@@ -190,7 +200,19 @@ function buildIsland(group) {
         depthAt(c.i, c.j + 1) < k ||
         depthAt(c.i, c.j - 1) < k;
       if (!exposed) continue;
-      (k <= 2 ? dirt : clay).push({ x: c.i, y: -0.5 - k, z: c.j });
+      (k <= 2 ? dirt : k <= 6 ? clay : stone).push({ x: c.i, y: -0.5 - k, z: c.j });
+    }
+    // Vines hanging off the edge into the sky.
+    if (c.h || c.pond) continue;
+    const out = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([di, dj]) => !cells.has(`${c.i + di},${c.j + dj}`));
+    if (!out || n(c.i + 90, c.j) > 0.42) continue;
+    const len = 1.2 + n(c.i, c.j - 90) * 3.4;
+    const x = c.i + out[0] * 0.54;
+    const z = c.j + out[1] * 0.54;
+    vines.push({ x, y: -len / 2, z, sx: 0.09, sy: len, sz: 0.09 });
+    for (let y = 0.4; y < len; y += 0.55) {
+      const s = (y / 0.55) % 2 < 1 ? 1 : -1;
+      leaves.push({ x: x + out[1] * 0.1 * s, y: -y, z: z + out[0] * 0.1 * s, sx: 0.2, sy: 0.14, sz: 0.2 });
     }
   }
   const side = lambert(BLOCK.grassSide());
@@ -198,6 +220,9 @@ function buildIsland(group) {
   group.add(instanced(UNIT_BOX, grassMats, grass));
   group.add(instanced(UNIT_BOX, lambert(BLOCK.dirt()), dirt));
   group.add(instanced(UNIT_BOX, lambert(BLOCK.clay()), clay, { receive: false }));
+  group.add(instanced(UNIT_BOX, lambert(STONE()), stone, { receive: false }));
+  group.add(instanced(UNIT_BOX, flat('#4f9a43'), vines, { receive: false }));
+  group.add(instanced(UNIT_BOX, flat('#6cc04a'), leaves, { receive: false }));
   return { cells, pond, top: (i, j) => (cells.get(`${i},${j}`)?.pond ? -1 : cells.get(`${i},${j}`)?.h ?? -99) };
 }
 
@@ -401,9 +426,58 @@ function buildSkyIslands(group) {
   };
 }
 
+// Little chunks of island drifting around the edges, bobbing slowly.
+function buildFloatingRocks(group) {
+  const r = rng(31);
+  const spots = [
+    [-13.5, -4, -2.5], [-14.5, 6, -5], [-12.8, 13, -3], [-15.5, 20, -6.5], [-13, 27, -2.2], [-14, 34, -4.5],
+    [-8, -15, -3.5], [6, -16, -6], [-6, 41, -4], [8, 42, -2.8], [20, 2, -4], [20.5, 22, -5.5],
+  ];
+  const rocks = spots.map(([x, z, y]) => ({ x, y, z, s: 0.7 + r() * 0.9, ph: r() * 6, spin: r() * Math.PI }));
+  const side = lambert(BLOCK.grassSide());
+  const tops = new THREE.InstancedMesh(UNIT_BOX, [side, side, lambert(BLOCK.grassTop()), lambert(BLOCK.dirt()), side, side], rocks.length);
+  const under = new THREE.InstancedMesh(UNIT_BOX, lambert(BLOCK.clay()), rocks.length * 2);
+  group.add(tops, under);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const Y = new THREE.Vector3(0, 1, 0);
+  const v = new THREE.Vector3();
+  const sc = new THREE.Vector3();
+  return (t) => {
+    rocks.forEach((k, i) => {
+      const y = k.y + Math.sin(t * 0.5 + k.ph) * 0.3;
+      q.setFromAxisAngle(Y, k.spin + Math.sin(t * 0.2 + k.ph) * 0.1);
+      tops.setMatrixAt(i, m.compose(v.set(k.x, y, k.z), q, sc.set(k.s, k.s * 0.6, k.s)));
+      under.setMatrixAt(i * 2, m.compose(v.set(k.x, y - k.s * 0.6, k.z), q, sc.set(k.s * 0.75, k.s * 0.6, k.s * 0.75)));
+      under.setMatrixAt(i * 2 + 1, m.compose(v.set(k.x, y - k.s * 1.1, k.z), q, sc.set(k.s * 0.4, k.s * 0.4, k.s * 0.4)));
+    });
+    tops.instanceMatrix.needsUpdate = true;
+    under.instanceMatrix.needsUpdate = true;
+  };
+}
+
+// A soft floor of cloud far below the island, out to the horizon, turning
+// very slowly.
+function buildCloudSea(group) {
+  const r = rng(77);
+  const puffs = [];
+  for (let k = 0; k < 320; k++) {
+    const a = r() * Math.PI * 2;
+    const rad = 4 + r() ** 0.7 * 92;
+    puffs.push({ x: Math.cos(a) * rad, y: -17 - r() * 3, z: Math.sin(a) * rad, sx: 4 + r() * 7, sy: 1.2 + r() * 2, sz: 4 + r() * 6 });
+  }
+  const sea = new THREE.Group();
+  sea.position.set(0, 0, 12.5);
+  sea.add(instanced(UNIT_BOX, flat('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.45 }), puffs, { receive: false }));
+  group.add(sea);
+  return (dt) => {
+    sea.rotation.y += dt * 0.004;
+  };
+}
+
 function buildTrees(group, island) {
   const spots = [
-    [-11, -7],
+    [-9, -8],
     [-5, -9],
     [4, -9],
     [10, -8],
@@ -415,8 +489,7 @@ function buildTrees(group, island) {
     [13, 30],
     [6, 35],
     [-5, 35],
-    [-12, 31],
-    [-15, -3],
+    [-9, 32],
   ];
   const trunks = [];
   const leaves = [];
@@ -813,6 +886,8 @@ export function buildCourt(scene, renderer) {
   const updateBunting = buildBunting(group);
   const updateFlies = buildButterflies(group, island);
   const updateSky = buildSkyIslands(group);
+  const updateRocks = buildFloatingRocks(group);
+  const updateCloudSea = buildCloudSea(group);
   let glowTarget = 0;
   return {
     hoop,
@@ -837,6 +912,8 @@ export function buildCourt(scene, renderer) {
       updateBunting(t);
       updateFlies(t);
       updateSky(t);
+      updateRocks(t);
+      updateCloudSea(dt);
       const pulse = glowTarget * (0.45 + 0.35 * Math.sin(t * 7));
       arcGlow.material.opacity += (pulse - arcGlow.material.opacity) * damp(12, dt);
       arcGlow.visible = arcGlow.material.opacity > 0.01;
