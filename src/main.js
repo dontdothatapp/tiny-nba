@@ -77,7 +77,7 @@ async function boot() {
   const settings = loadSettings();
   document.querySelectorAll('.sym').forEach((el) => (el.style.backgroundImage = `url(${iconURL(el.dataset.sym)})`));
   let screen = 'menu';
-  const input = new Input({ onPause: () => togglePause() });
+  const input = new Input({ onPause: () => togglePause(), onPad: (action) => padAction(action) });
   document.body.classList.toggle('touch', input.touchMode);
 
   function resize() {
@@ -146,16 +146,77 @@ async function boot() {
     window.addEventListener(type, wake, { capture: true, passive: true });
   }
   // Open the game with #sound on the end of the address to see what the
-  // sound is doing (handy on a phone, where there are no dev tools).
-  if (location.hash === '#sound') {
+  // sound is doing (handy on a phone, where there are no dev tools), or with
+  // #pad to see every controller the browser has found.
+  const status = { '#sound': () => audio.status(), '#pad': () => input.padStatus() }[location.hash];
+  if (status) {
     const el = document.createElement('div');
-    el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.7);color:#fff;font:12px/1.3 ui-monospace,monospace;pointer-events:none';
+    el.id = 'debug-status';
+    el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;padding:6px 10px;border-radius:8px;background:rgba(0,0,0,.7);color:#fff;font:12px/1.3 ui-monospace,monospace;white-space:pre;pointer-events:none';
     document.body.appendChild(el);
-    setInterval(() => (el.textContent = audio.status()), 400);
+    setInterval(() => (el.textContent = status()), 100);
+  }
+
+  // A gamepad drives the menus by moving focus: the stick or d-pad goes to
+  // the nearest button that way, A presses it, B backs out, and Start plays,
+  // resumes or rematches.
+  const FIRST = { menu: '#btn-play', pause: '#btn-resume', over: '#btn-again', levelup: '.lvl-card' };
+  const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  let shownAt = 0;
+
+  function padAction(action) {
+    if (screen === 'play') {
+      if (action === 'start') togglePause();
+      return;
+    }
+    const root = $(`#${screen}`);
+    if (action === 'start') {
+      if (screen === 'pause') togglePause();
+      else if (screen !== 'levelup') $(FIRST[screen]).click();
+      return;
+    }
+    if (action === 'back') {
+      if (screen === 'pause') togglePause();
+      else if (screen === 'over') $('#btn-menu').click();
+      else if (screen === 'menu' && $('#how').open) {
+        $('#how').open = false;
+        $('#how summary').focus();
+      }
+      return;
+    }
+    const items = [...root.querySelectorAll('button, summary')].filter((el) => el.getClientRects().length && !el.disabled);
+    const cur = items.includes(document.activeElement) ? document.activeElement : null;
+    // The first press on a screen just shows where you are.
+    if (!cur) {
+      root.querySelector(FIRST[screen])?.focus();
+      return;
+    }
+    if (action === 'ok') {
+      // Not straight away, so A mashed at the final buzzer can't skip the score.
+      if (performance.now() - shownAt > 400) cur.click();
+      return;
+    }
+    const centre = (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    const [dx, dy] = DIRS[action];
+    const from = centre(cur);
+    let best = null;
+    let bestScore = Infinity;
+    for (const el of items) {
+      const to = centre(el);
+      const along = (to.x - from.x) * dx + (to.y - from.y) * dy;
+      const across = Math.abs((to.x - from.x) * dy - (to.y - from.y) * dx);
+      const score = along + across * 2;
+      if (along > 4 && score < bestScore) [best, bestScore] = [el, score];
+    }
+    best?.focus();
   }
 
   function show(name) {
     screen = name;
+    shownAt = performance.now();
     $('#menu').hidden = name !== 'menu';
     $('#pause').hidden = name !== 'pause';
     $('#over').hidden = name !== 'over';
@@ -166,6 +227,8 @@ async function boot() {
     rig.menu = name === 'menu';
     audio.setDucked(name !== 'play');
     if (name !== 'play') input.reset();
+    // The level-up focuses its own first card once the cards are in.
+    if (input.padMode && name !== 'play' && name !== 'levelup') $(FIRST[name])?.focus({ preventScroll: true });
   }
 
   function startDemo() {

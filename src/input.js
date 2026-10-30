@@ -1,5 +1,6 @@
 // Keyboard, touch (floating joystick + buttons) and gamepad, merged into one
 // move vector and three buttons: a = shoot/block, b = juke/steal, c = pass.
+// Off the court, a gamepad sends menu moves to onPad instead.
 
 const KEYS = {
   up: ['KeyW', 'ArrowUp'],
@@ -11,6 +12,9 @@ const KEYS = {
   c: ['KeyE', 'KeyL', 'KeyC'],
 };
 const GAME_KEYS = new Set(Object.values(KEYS).flat());
+// Standard gamepad layout: A or right trigger, X or left trigger, B or
+// right bumper.
+const PAD = { a: [0, 7], b: [2, 6], c: [1, 5] };
 
 class Button {
   constructor() {
@@ -30,7 +34,7 @@ class Button {
 }
 
 export class Input {
-  constructor({ onPause } = {}) {
+  constructor({ onPause, onPad } = {}) {
     this.move = { x: 0, z: 0 };
     this.a = new Button();
     this.b = new Button();
@@ -39,10 +43,14 @@ export class Input {
     this.stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
     this.enabled = false;
     this.onPause = onPause;
+    this.onPad = onPad;
     this.touchMode = window.matchMedia('(pointer: coarse)').matches;
-    this.padPrev = [];
+    this.padMode = false;
+    this.padPrev = {};
+    this.padLatch = new Set();
 
     window.addEventListener('keydown', (e) => {
+      this.setPadMode(false);
       if (e.code === 'Escape' || e.code === 'KeyP') {
         if (this.enabled && !e.repeat) this.onPause?.();
         return;
@@ -61,7 +69,14 @@ export class Input {
     window.addEventListener('blur', () => this.reset());
     // Pointer type, not touch/mouse events: browsers fire fake mouse events
     // after a tap, which would flip the controls back off.
-    window.addEventListener('pointerdown', (e) => this.setTouchMode(e.pointerType !== 'mouse'), { capture: true });
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.setPadMode(false);
+        this.setTouchMode(e.pointerType !== 'mouse');
+      },
+      { capture: true },
+    );
 
     this.bindStick();
     for (const [name, id] of [
@@ -157,26 +172,90 @@ export class Input {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  setPadMode(on) {
+    if (this.padMode === on) return;
+    this.padMode = on;
+    document.body.classList.toggle('pad', on);
+  }
+
+  // Every connected controller counts: macOS can list one twice (the real
+  // one and a virtual copy), and only one of the two may send anything.
+  pads() {
+    try {
+      return navigator.getGamepads ? [...navigator.getGamepads()].filter((p) => p && p.connected) : [];
+    } catch {
+      // An embedded page can be refused controllers altogether.
+      return [];
+    }
+  }
+
   pollPad() {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    const pad = [...pads].find((p) => p && p.connected);
-    if (!pad) return null;
-    const btn = (i) => !!pad.buttons[i]?.pressed;
-    this.a.set('pad', btn(0) || btn(7));
-    this.b.set('pad', btn(2) || btn(6));
-    this.c.set('pad', btn(1) || btn(5));
-    const start = btn(9);
-    if (start && !this.padPrev[9] && this.enabled) this.onPause?.();
-    this.padPrev[9] = start;
-    let x = pad.axes[0] || 0;
-    let z = pad.axes[1] || 0;
-    if (btn(12)) z = -1;
-    if (btn(13)) z = 1;
-    if (btn(14)) x = -1;
-    if (btn(15)) x = 1;
+    const pads = this.pads();
+    const held = (i) => pads.some((p) => p.buttons[i]?.pressed);
+    // The stick pushed furthest, unless the d-pad is held.
+    let x = 0;
+    let z = 0;
+    for (const p of pads) {
+      const px = p.axes[0] || 0;
+      const pz = p.axes[1] || 0;
+      if (Math.hypot(px, pz) > Math.hypot(x, z)) [x, z] = [px, pz];
+    }
+    if (held(12)) z = -1;
+    if (held(13)) z = 1;
+    if (held(14)) x = -1;
+    if (held(15)) x = 1;
     const l = Math.hypot(x, z);
+    if (l > 0.5 || pads.some((p) => p.buttons.some((b) => b.pressed))) {
+      this.setPadMode(true);
+      this.setTouchMode(false);
+    }
+
+    // A button still held when play starts (the A that pressed Play) waits
+    // to be let go, so it can't shoot the moment the game begins.
+    for (const [name, ids] of Object.entries(PAD)) {
+      const down = ids.some(held);
+      if (!down) this.padLatch.delete(name);
+      else if (!this.enabled) this.padLatch.add(name);
+      this[name].set('pad', down && this.enabled && !this.padLatch.has(name));
+    }
+
+    // Menu moves fire once per press; the stick has to go most of the way.
+    const along = Math.abs(z) > Math.abs(x);
+    const now = {
+      up: along && z < -0.5,
+      down: along && z > 0.5,
+      left: !along && x < -0.5,
+      right: !along && x > 0.5,
+      ok: held(0),
+      back: held(1),
+      start: held(9),
+    };
+    const fire = Object.keys(now).filter((k) => now[k] && !this.padPrev[k] && (!this.enabled || k === 'start'));
+    this.padPrev = now;
+    fire.forEach((k) => this.onPad?.(k));
+
     if (l < 0.22) return null;
     return { x: x / Math.max(1, l), z: z / Math.max(1, l) };
+  }
+
+  // What the #pad overlay shows: every controller the browser has found
+  // and what each one is pressing.
+  padStatus() {
+    let pads;
+    try {
+      pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : null;
+    } catch (e) {
+      return `Controllers blocked: ${e.message}`;
+    }
+    if (!pads) return 'This browser has no controller support';
+    if (!pads.length) return 'No controller yet: press a button on it with this page in front';
+    return pads
+      .map((p) => {
+        const held = p.buttons.flatMap((b, i) => (b.pressed ? [i] : []));
+        const axes = p.axes.map((a) => a.toFixed(2)).join(' ');
+        return `#${p.index} ${p.id}\n   ${p.mapping || 'no mapping'} · held [${held.join(' ')}] · axes ${axes}`;
+      })
+      .join('\n');
   }
 
   // Called once per rendered frame before simulation.

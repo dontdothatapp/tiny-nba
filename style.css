@@ -114,6 +114,18 @@ summary:focus-visible {
   outline-offset: 2px;
 }
 
+/* On a gamepad, focus is the cursor: always show it, and in ink so it
+   can't be mistaken for a selected (sun yellow) option. */
+body.pad button:focus,
+body.pad summary:focus {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+body.pad .seg button:focus {
+  outline-offset: -3px;
+}
+
 [hidden] {
   display: none !important;
 }
@@ -912,7 +924,8 @@ summary:focus-visible {
 }
 
 .lvl-card:hover,
-.lvl-card:focus-visible {
+.lvl-card:focus-visible,
+body.pad .lvl-card:focus {
   transform: translateY(-6px) rotate(-1deg);
   outline: none;
   box-shadow: 0 0 0 4px var(--sun), 0 12px 0 rgba(74, 48, 32, 0.35);
@@ -1009,7 +1022,8 @@ summary:focus-visible {
   left: 8px;
 }
 
-body.touch .lvl-card .key {
+body.touch .lvl-card .key,
+body.pad .lvl-card .key {
   display: none;
 }
 
@@ -1510,6 +1524,40 @@ body:not(.portrait) #stick-zone {
   color: #c4571d;
 }
 
+/* Gamepad buttons, in the Xbox colours. */
+.gp {
+  display: none;
+  min-width: 1.45em;
+  height: 1.45em;
+  border-radius: 50%;
+  border: 2px solid var(--wood-dark);
+  color: #fff;
+  font-size: 12px;
+  line-height: calc(1.45em - 4px);
+  text-align: center;
+  vertical-align: 1px;
+}
+
+.gp-a {
+  background: #4f9a43;
+}
+
+.gp-x {
+  background: #3a7bd5;
+}
+
+.gp-b {
+  background: #d9534f;
+}
+
+body.pad .kb {
+  display: none;
+}
+
+body.pad .gp {
+  display: inline-block;
+}
+
 body:not(.touch) #stick-zone,
 body:not(.touch) #buttons,
 body.touch #keys-hint {
@@ -1784,15 +1832,18 @@ body.touch #keys-hint {
   image-rendering: pixelated;
 }
 
-.how .t {
+.how .t,
+.how .g {
   display: none;
 }
 
-body.touch .how .k {
+body.touch .how .k,
+body.pad .how .k {
   display: none;
 }
 
-body.touch .how .t {
+body.touch .how .t,
+body.pad .how .g {
   display: inline;
 }
 

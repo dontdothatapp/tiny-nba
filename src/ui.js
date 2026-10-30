@@ -4,6 +4,7 @@ import { iconURL } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
 const v = new THREE.Vector3();
+const key = (k, pad) => `<b><span class="kb">${k}</span><span class="gp gp-${pad.toLowerCase()}">${pad}</span></b>`;
 
 export class UI {
   constructor() {
@@ -235,16 +236,19 @@ export class UI {
     this.btn.b.hidden = slot;
     this.btn.c.hidden = !(offense && pass === '1');
     if (this.hint) {
+      // Each key comes with its gamepad button; CSS shows whichever you used last.
+      const A = key('Space', 'A');
+      const B = key('Shift', 'X');
       if (slot) {
         const what = { JINX: 'stop their last reel on a dud', STOP: 'stop the next reel', FASTER: 'speed up the count' }[aLabel];
-        this.hint.innerHTML = `<b>Space</b> ${what}`;
+        this.hint.innerHTML = `${A} ${what}`;
       }
       else if (offense) {
-        const shoot = aLabel === 'DUNK' ? '<b>Space</b> dunk' : '<b>Space</b> shoot (spin the reels)';
-        this.hint.innerHTML = `${shoot} · <b>Shift</b> juke${pass === '1' ? ' · <b>E</b> pass' : ''}`;
+        const shoot = aLabel === 'DUNK' ? `${A} dunk` : `${A} shoot (spin the reels)`;
+        this.hint.innerHTML = `${shoot} · ${B} juke${pass === '1' ? ` · ${key('E', 'B')} pass` : ''}`;
       } else {
         const b = bLabel === 'STEAL' ? 'steal (when the ring is green)' : 'dash';
-        this.hint.innerHTML = `<b>Space</b> ${aLabel === 'JUMP' ? 'jump' : 'block'} · <b>Shift</b> ${b}`;
+        this.hint.innerHTML = `${A} ${aLabel === 'JUMP' ? 'jump' : 'block'} · ${B} ${b}`;
       }
     }
   }

@@ -112,10 +112,15 @@ The first level takes 5 bells and each one after that 3 more, so a game to 11 us
 | Juke / Steal / Dash | `Shift` | **JUKE** / **STEAL** / **DASH** | X |
 | Pass (3 on 3) | `E` (aims with your movement) | **PASS** | B |
 | Jump / Block | `Space` | **JUMP** / **BLOCK!** | A |
-| Pick a bonus | `1` `2` `3`, or arrows and `Enter` | Tap a card | |
-| Pause | `Esc` or `P` | Pause button | Start |
+| Pick a bonus | `1` `2` `3`, or arrows and `Enter` | Tap a card | Stick or d-pad, then A |
+| Pause | `Esc` or `P` | Pause button | Start (Start or B resumes) |
+| Menus | `Tab` and `Enter` | Tap | Stick or d-pad to move, A to press, B to back out, Start to play |
 
 Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass. Movement is relative to the screen, so up is always "into" the picture.
+
+On a gamepad the triggers and bumpers work too: right trigger shoots, left trigger jukes, right bumper passes. The button names are the Xbox ones, and the hints switch to them as soon as you touch the controller.
+
+**Controller not doing anything?** A browser only lets a page see a controller after you press one of its buttons with the page in front. Open the game with `#pad` on the end of the address to see every controller the browser has found and what each one is pressing. If the list stays empty, the browser isn't passing the controller on: Chrome on a Mac can miss an Xbox controller over Bluetooth that Safari sees fine.
 
 ## Code tour
 
@@ -133,6 +138,6 @@ Alternate keys: `J`/`K`/`L` or `Z`/`X`/`C` for shoot / juke / pass. Movement is 
 | `src/court.js`, `src/voxel.js` | The floating island (cliffs with hanging vines, a rocky underside, floating rocks and a sea of cloud below), full-size pixel-plank court with both hoops, bleachers and crowd, pond and waterfall, bunting, butterflies, trees, clouds and sky islands; the pixel-texture, painted-texture and rounded-box helpers they use. |
 | `src/ball.js`, `src/fx.js` | Ball physics against both hoops (rim, board, net, floor) and the voxel particle effects. |
 | `src/camera.js` | Diorama camera that frames the hoop, the ball and your player (and the whole court on the menu), follows play the length of the court in 3 on 3, with zoom punches and shake. |
-| `src/input.js` | Keyboard, touch joystick/buttons and gamepad. |
+| `src/input.js` | Keyboard, touch joystick/buttons and gamepad (every connected controller counts), plus the gamepad's menu moves. |
 | `src/ui.js`, `src/audio.js`, `src/icons.js` | HUD (score, level bar, button cues) and popups; loading, levelling and playing every sound, the music and ambience loops, and the synth stand-ins; the 12×12 pixel icons. |
 | `tools/make-sounds.js`, `sounds/` | Every sound's prompt, and the script that makes them with ElevenLabs (`npm run sounds`); the MP3s, their index and the review page. |
