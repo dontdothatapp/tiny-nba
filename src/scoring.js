@@ -1,6 +1,8 @@
 // Shot maths, Balatro style: the reels make a hand, the hand and each symbol
-// add chips and mult, charms join in, and chips x mult has to beat the
+// add chips and mult, bonuses join in, and chips x mult has to beat the
 // shot's NEED. Pure functions: no DOM, no three.js.
+
+import { flagOf } from './charms.js';
 
 export const SYMBOLS = {
   ball: { chips: 12 },
@@ -8,7 +10,7 @@ export const SYMBOLS = {
   bell: { chips: 4 },
   bomb: { xmult: 0.5 },
   flame: { chips: 10, xmult: 1.5 }, // wild, only while on fire
-  leaf: { chips: 6, mult: 1 }, // wild, from the Clover Patch charm
+  leaf: { chips: 6, mult: 1 }, // wild, from the Lucky Clover bonus
 };
 const WILD = new Set(['flame', 'leaf']);
 
@@ -45,43 +47,35 @@ export function handOf(syms) {
   return { hand, sym, match };
 }
 
-export function handStats(hand, level = 1) {
-  const h = HANDS[hand];
-  return { chips: h.chips + h.up.chips * (level - 1), mult: h.mult + h.up.mult * (level - 1) };
-}
-
-// ctx: { charms: [{ def, state }], levels, need, two, clock, behind, streak,
-//        bells }
+// ctx: { charms: [{ def, level }], need, two, behind, makes }
 export function scoreShot(syms, ctx) {
   const charms = ctx.charms || [];
-  const has = (flag) => charms.some((c) => c.def[flag]);
+  const flag = (f) => charms.reduce((v, c) => flagOf(c, f) ?? v, undefined);
   const hand = handOf(syms);
-  const base = handStats(hand.hand, ctx.levels?.[hand.hand] || 1);
-  let chips = base.chips;
-  let mult = base.mult;
-  const steps = [{ kind: 'hand', label: HANDS[hand.hand].label, level: ctx.levels?.[hand.hand] || 1, chips, mult, match: hand.match }];
+  let chips = HANDS[hand.hand].chips;
+  let mult = HANDS[hand.hand].mult;
+  const steps = [{ kind: 'hand', label: HANDS[hand.hand].label, chips, mult, match: hand.match }];
   const apply = (d) => {
     chips += d.chips || 0;
     mult += d.mult || 0;
     if (d.xmult) mult *= d.xmult;
   };
-  const fireworks = has('kaboomScores');
-  const order = has('retriggerFirst') ? [0, 0, 1, 2] : [0, 1, 2];
+  const bombMult = flag('bombMult');
+  const fireworks = bombMult !== undefined;
   const info = { ...ctx, syms, hand };
-  order.forEach((i, k) => {
-    const s = syms[i];
-    const d = s === 'bomb' && fireworks ? { mult: 4 } : { ...SYMBOLS[s] };
+  syms.forEach((s, i) => {
+    const d = s === 'bomb' && fireworks ? { mult: bombMult } : { ...SYMBOLS[s] };
     apply(d);
-    steps.push({ kind: 'reel', reel: i, sym: s, again: k > 0 && order[k - 1] === i, ...d });
+    steps.push({ kind: 'reel', reel: i, sym: s, ...d });
     for (const c of charms) {
-      const e = c.def.symbol?.(s, info, c.state);
+      const e = c.def.symbol?.(s, info, c.level);
       if (!e) continue;
       apply(e);
       steps.push({ kind: 'charm', charm: c, ...e });
     }
   });
   for (const c of charms) {
-    const e = c.def.score?.(info, c.state);
+    const e = c.def.score?.(info, c.level);
     if (!e) continue;
     apply(e);
     steps.push({ kind: 'charm', charm: c, ...e });
@@ -97,22 +91,22 @@ export function scoreShot(syms, ctx) {
   const made = special !== 'kaboom' && (special !== null || power >= ctx.need);
   let bonus = 0;
   if (made && special === 'moonshot') bonus++;
-  if (made && has('overkill') && power >= ctx.need * 3) bonus++;
+  const overkill = flag('overkill');
+  if (made && overkill && power >= ctx.need * overkill) bonus++;
   steps.push({ kind: 'final', power, need: ctx.need, made, special, bonus });
   return { steps, chips, mult, power, need: ctx.need, made, hand, special, bonus, bells: syms.filter((s) => s === 'bell').length };
 }
 
-// What a shot from here needs: longer and more contested shots need more,
-// and the defence tightens every timeout.
-export function needFor({ d, two, contest, hoop = 1, round = 0 }) {
+// What a shot from here needs: longer and more contested shots need more.
+export function needFor({ d, two, contest, hoop = 1 }) {
   const base = d < 4.5 ? 75 : !two ? 100 : d < 8.5 ? 140 : 200;
-  const v = base * (1 + 0.9 * contest) * (hoop > 1 ? 0.6 : 1) * (1 + 0.1 * round);
+  const v = base * (1 + 0.9 * contest) * (hoop > 1 ? 0.6 : 1);
   return Math.max(5, Math.round(v / 5) * 5);
 }
 
 export function stripCounts(charms = [], { fire = false } = {}) {
   const c = { ...BASE_STRIP };
-  for (const ch of charms) ch.def.strip?.(c);
+  for (const ch of charms) ch.def.strip?.(c, ch.level);
   if (fire) {
     c.flame = 2;
     c.bomb = Math.max(1, c.bomb - 1);

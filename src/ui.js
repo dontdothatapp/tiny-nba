@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER, distToHoop } from './config.js';
+import { PLAYER, DEFENSE, distToHoop } from './config.js';
 import { iconURL } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
@@ -23,7 +23,11 @@ export class UI {
     this.btn = { a: $('#btn-a'), b: $('#btn-b'), c: $('#btn-c') };
     this.hint = $('#keys-hint');
     this.charmRows = [$('#charms0'), $('#charms1')];
-    this.bellsEl = $('#bells');
+    this.lvBox = $('#lvbox');
+    this.lvEl = $('#lv');
+    this.lvFill = $('#lvfill');
+    this.lvText = $('#lvtext');
+    this.lastLv = '';
     this.heatEls = [$('.s0 .heat b'), $('.s1 .heat b')];
     this.tipEl = $('#charm-tip');
     this.tipTimer = 0;
@@ -89,13 +93,14 @@ export class UI {
     row.innerHTML = '';
     for (const c of charms) {
       const el = document.createElement('button');
-      el.className = `charm-tile r-${c.def.rarity}`;
+      el.className = `charm-tile${c.level > 1 ? ' lv2' : ''}`;
       el.style.backgroundImage = `url(${iconURL(c.def.icon)})`;
-      el.setAttribute('aria-label', `${c.def.name}: ${c.def.text}`);
+      const lv = c.level > 1 ? ' LV 2' : '';
+      el.setAttribute('aria-label', `${c.def.name}${lv}: ${c.def.text(c.level)}`);
+      if (c.level > 1) el.innerHTML = '<i class="pip">2</i>';
       el.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        const status = c.def.status ? ` (${c.def.status(c.state)})` : '';
-        this.tipEl.innerHTML = `<b>${c.def.name}</b>${status}<br>${c.def.text}`;
+        this.tipEl.innerHTML = `<b>${c.def.name}${lv}</b><br>${c.def.text(c.level)}`;
         this.tipEl.hidden = false;
         this.tipTimer = 2.6;
       });
@@ -113,14 +118,27 @@ export class UI {
     el.classList.add('wiggle');
   }
 
-  setBells(n) {
-    if (this.bellsEl.textContent !== String(n)) {
-      this.bellsEl.textContent = n;
-      const box = this.bellsEl.parentElement;
-      box.classList.remove('bump');
-      void box.offsetWidth;
-      box.classList.add('bump');
+  // The level bar: bells towards the next level, or a level-up waiting to
+  // be picked at the next dead ball.
+  setLevel(level, bells, need, ready, max) {
+    const key = `${level}|${bells}|${need}|${ready}|${max}`;
+    if (key === this.lastLv) return;
+    const grew = this.lastLv && !ready;
+    this.lastLv = key;
+    this.lvEl.textContent = max ? 'MAX' : `LV ${ready ? level - 1 : level}`;
+    this.lvFill.style.width = `${ready || max ? 100 : Math.min(100, (bells / need) * 100)}%`;
+    this.lvText.textContent = max ? 'All bonuses' : ready ? 'LEVEL UP!' : `${bells}/${need}`;
+    this.lvBox.classList.toggle('ready', ready);
+    this.lvBox.classList.toggle('max', max);
+    if (grew) {
+      this.lvBox.classList.remove('bump');
+      void this.lvBox.offsetWidth;
+      this.lvBox.classList.add('bump');
     }
+  }
+
+  levelFlash() {
+    this.flash('#fff3b0', 0.45);
   }
 
   setHeat(team, v) {
@@ -228,10 +246,16 @@ export class UI {
       const blocked = game.needsClear && game.offense === p.team;
       ctx = `o|${dunk ? 'DUNK' : 'SHOOT'}|${blocked ? 1 : 0}|${game.size > 1 ? 1 : 0}`;
     } else {
-      const b = game.ball;
-      const defending = (b.state === 'held' && b.holder.team !== p.team) || (b.state === 'pass' && b.passInfo.team !== p.team);
-      ctx = `d|${defending ? 'BLOCK' : 'JUMP'}`;
+      ctx = `d|${game.cue.block ? 'BLOCK!' : 'JUMP'}`;
     }
+    // Glows: STEAL when the ring is green, BLOCK when a shot is going up
+    // next to you. The steal button also shows its cooldown.
+    const def = ctx[0] === 'd';
+    this.btn.a.classList.toggle('hot', def && game.cue.block);
+    this.btn.b.classList.toggle('hot', def && game.cue.steal);
+    const cool = def ? p.cool.steal / DEFENSE.stealCool : 0;
+    this.btn.b.style.setProperty('--cool', cool.toFixed(2));
+    this.btn.b.classList.toggle('cooling', cool > 0.02);
     if (ctx === this.lastCtx) return;
     this.lastCtx = ctx;
     const [side, aLabel, blocked, pass] = ctx.split('|');
@@ -253,7 +277,7 @@ export class UI {
       else if (offense) {
         const shoot = aLabel === 'DUNK' ? '<b>Space</b> dunk' : '<b>Space</b> shoot (spin the reels)';
         this.hint.innerHTML = `${shoot} · <b>Shift</b> juke${pass === '1' ? ' · <b>E</b> pass' : ''}`;
-      } else this.hint.innerHTML = `<b>Space</b> ${aLabel === 'BLOCK' ? 'block' : 'jump'} · <b>Shift</b> steal`;
+      } else this.hint.innerHTML = `<b>Space</b> ${aLabel === 'JUMP' ? 'jump' : 'block'} · <b>Shift</b> steal (when the ring is green)`;
     }
   }
 }

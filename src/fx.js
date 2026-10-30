@@ -76,6 +76,15 @@ export class FX {
     this.emit({ pos, count: 30, speed: 3, up: 7, gravity: 9, drag: 0.8, life: 1.8, size: 0.16, spin: 8, colors: ['#ffd23f', '#ffcf3a', '#e0a000'] });
   }
 
+  // A white arc of cubes in front of a player swiping for the ball.
+  swipe(pos, facing) {
+    for (let i = 0; i < 9; i++) {
+      const a = facing - 0.9 + (i / 8) * 1.8;
+      const r = 0.75;
+      this.emit({ pos: { x: pos.x + Math.sin(a) * r, y: 0.75 + i * 0.03, z: pos.z + Math.cos(a) * r }, count: 1, speed: 0.4, up: 0.2, gravity: 0, drag: 6, life: 0.22, size: 0.1, jitter: 0.02, colors: ['#ffffff', '#fff6c8'], floor: false });
+    }
+  }
+
   stars(pos) {
     this.emit({ pos, count: 2, speed: 0.6, up: 0.3, gravity: 0, drag: 2, life: 0.6, size: 0.12, colors: ['#fff3a0', '#ffd23f', '#ffffff'], floor: false });
   }

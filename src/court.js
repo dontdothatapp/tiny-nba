@@ -4,7 +4,7 @@ import { BLOCK, UNIT_BOX, rng, lambert, flat, pixelTexture, toTexture } from './
 import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, partColor } from './animals.js';
 
 const PX = 16; // court texture pixels per metre, like a Minecraft block
-const FLOOR = { x0: -8, x1: 8, z0: -0.75, z1: 11.75 };
+const FLOOR = { x0: -8, x1: 8, z0: -0.75, z1: COURT.length + 0.75 };
 
 const hexToRgb = (h) => {
   const n = parseInt(h.slice(1), 16);
@@ -12,8 +12,8 @@ const hexToRgb = (h) => {
 };
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 
-// The court: plank boards running baseline to half court, a pastel painted
-// key and 1-pixel lines, drawn pixel by pixel.
+// The court: a full court of plank boards, pastel painted keys and 1-pixel
+// lines, drawn pixel by pixel. Both halves are marked the same way.
 function courtCanvas() {
   const W = (FLOOR.x1 - FLOOR.x0) * PX;
   const H = (FLOOR.z1 - FLOOR.z0) * PX;
@@ -30,7 +30,7 @@ function courtCanvas() {
   const arcPaint = hexToRgb('#f6d9a8');
   const line = hexToRgb('#fff8e6');
   const paw = hexToRgb('#ff9ec7');
-  const { hoop, arcR, cornerX, arcCornerZ, halfW, depth, keyHalfW, keyDepth } = COURT;
+  const { hoop, arcR, cornerX, arcCornerZ, halfW, depth, length, keyHalfW, keyDepth } = COURT;
   const s = 1 / PX;
   const ring = (x, z, cx, cz, R) => Math.abs(Math.hypot(x - cx, z - cz) - R) < s * 0.6;
   const boardOffset = [];
@@ -39,34 +39,36 @@ function courtCanvas() {
   for (let py = 0; py < H; py++) {
     for (let px = 0; px < W; px++) {
       const x = FLOOR.x0 + (px + 0.5) * s;
-      const z = FLOOR.z0 + (py + 0.5) * s;
+      const zw = FLOOR.z0 + (py + 0.5) * s;
+      // The far half is our half mirrored.
+      const z = zw > depth ? length - zw : zw;
       const b = Math.floor(px / 4);
       let col = boardTones[(b * 7) % boardTones.length];
       if (px % 4 === 3 || (py + boardOffset[b]) % 40 === 0) col = seam;
       else if (r() < 0.07) col = mix(col, seam, 0.5);
 
-      const inside = Math.abs(x) <= halfW && z >= 0 && z <= depth;
+      const inside = Math.abs(x) <= halfW && zw >= 0 && zw <= length;
       if (!inside) col = mix(col, frame, 0.75);
       else {
         const dh = Math.hypot(x - hoop.x, z - hoop.z);
         const inArc = z < arcCornerZ ? Math.abs(x) < cornerX : dh < arcR;
         if (inArc) col = mix(col, arcPaint, 0.35);
         if (Math.abs(x) < keyHalfW && z < keyDepth) col = mix(col, keyPaint, 0.82);
-        // A big paw print at the top of the key.
-        const pad = ((x / 0.44) ** 2 + ((z - 10.2) / 0.34) ** 2) < 1;
-        const toe = [[-0.44, 9.66], [-0.15, 9.48], [0.15, 9.48], [0.44, 9.66]].some(([tx, tz]) => Math.hypot(x - tx, z - tz) < 0.15);
+        // A big paw print in the centre circle.
+        const pad = ((x / 0.55) ** 2 + ((zw - depth - 0.25) / 0.42) ** 2) < 1;
+        const toe = [[-0.56, -0.45], [-0.19, -0.68], [0.19, -0.68], [0.56, -0.45]].some(([tx, tz]) => Math.hypot(x - tx, zw - depth - tz) < 0.19);
         if (pad || toe) col = mix(col, paw, 0.6);
         const lineHit =
           Math.abs(x) > halfW - s ||
           z < s ||
-          z > depth - s ||
+          Math.abs(zw - depth) < s * 0.5 ||
           (Math.abs(Math.abs(x) - keyHalfW) < s * 0.5 && z < keyDepth) ||
           (Math.abs(z - keyDepth) < s * 0.5 && Math.abs(x) < keyHalfW) ||
           ring(x, z, 0, keyDepth, COURT.ftR) ||
           (z > hoop.z && ring(x, z, hoop.x, hoop.z, COURT.restrictedR)) ||
           (z >= arcCornerZ && ring(x, z, hoop.x, hoop.z, arcR)) ||
           (z < arcCornerZ && Math.abs(Math.abs(x) - cornerX) < s * 0.5) ||
-          ring(x, z, 0, depth, 1.8);
+          ring(x, zw, 0, depth, 1.8);
         if (lineHit) col = line;
       }
       const i = (py * W + px) * 4;
@@ -143,17 +145,17 @@ function buildIsland(group) {
     if (!noise.has(k)) noise.set(k, r());
     return noise.get(k);
   };
-  const shape = (i, j) => Math.abs(i / 17) ** 3.2 + Math.abs((j - 5) / 15.5) ** 3.2;
+  const shape = (i, j) => Math.abs(i / 17) ** 3.2 + Math.abs((j - 12.5) / 25) ** 3.2;
   const cells = new Map();
   for (let i = -18; i <= 18; i++) {
-    for (let j = -12; j <= 22; j++) {
+    for (let j = -14; j <= 40; j++) {
       const sh = shape(i, j) + n(i, j) * 0.12;
       if (sh >= 1) continue;
       // Gentle hills only behind the stands and on the far right, so they
       // never block the camera.
       let h = 0;
-      if ((j <= -7 || i >= 14) && sh > 0.35) h = n(i + 50, j) < 0.55 ? 1 : 0;
-      if ((j <= -9 || i >= 16) && sh > 0.55 && n(i, j + 50) < 0.4) h = 2;
+      if ((j <= -7 || j >= 35 || i >= 14) && sh > 0.35) h = n(i + 50, j) < 0.55 ? 1 : 0;
+      if ((j <= -9 || j >= 36 || i >= 16) && sh > 0.55 && n(i, j + 50) < 0.4) h = 2;
       const depth = Math.max(1, Math.round(1 + (1 - sh) * 7 + n(i - 50, j) * 2));
       cells.set(`${i},${j}`, { i, j, h, depth });
     }
@@ -251,7 +253,8 @@ function buildWater(group, pond) {
 function buildBunting(group) {
   const strings = [
     { a: [-7.4, 5.2, -2.8], b: [7.4, 5.2, -2.8] },
-    { a: [9.7, 5.0, -0.6], b: [9.7, 5.0, 11.6] },
+    { a: [9.7, 5.0, -0.6], b: [9.7, 5.0, 13.6] },
+    { a: [9.7, 5.0, 13.6], b: [9.7, 5.0, 27.8] },
   ];
   const colors = ['#ff9ec7', '#ffd23f', '#8fcff0', '#9be0a8', '#c9a7ff', '#ffa53b'];
   const tri = new THREE.BufferGeometry();
@@ -292,13 +295,18 @@ function buildBunting(group) {
   };
 }
 
+// Grass that isn't court or stands.
+function isFree(island, x, z) {
+  const nearCourt = Math.abs(x) < 9 && z > -1.5 && z < COURT.length + 1.5;
+  const stands = (z < -2.5 && z > -6.8 && Math.abs(x) < 8) || (x > 9.6 && x < 13.6 && z > 0 && z < COURT.length) || (z > 30.5 && z < 34.8 && Math.abs(x) < 8);
+  return !nearCourt && !stands && island.top(Math.round(x), Math.round(z)) === 0;
+}
+
 function freeGrass(island, r, tries = 400) {
   for (let k = 0; k < tries; k++) {
     const x = -16 + r() * 32;
-    const z = -10 + r() * 31;
-    const nearCourt = Math.abs(x) < 9 && z > -1.5 && z < 12.6;
-    const stands = (z < -2.5 && z > -6.8 && Math.abs(x) < 8) || (x > 9.6 && x < 13.6 && z > 0 && z < 11);
-    if (!nearCourt && !stands && island.top(Math.round(x), Math.round(z)) === 0) return { x, z };
+    const z = -10 + r() * 47;
+    if (isFree(island, x, z)) return { x, z };
   }
   return { x: 0, z: -9 };
 }
@@ -401,7 +409,12 @@ function buildTrees(group, island) {
     [15, -2],
     [15, 4],
     [14, 10],
-    [12, 16],
+    [15, 17],
+    [15, 23],
+    [13, 30],
+    [6, 35],
+    [-5, 35],
+    [-12, 31],
     [-15, -3],
   ];
   const trunks = [];
@@ -440,21 +453,17 @@ function buildFlowers(group, island) {
   const heads = [];
   const bushes = [];
   const colors = ['#ff9ec7', '#ffe46b', '#ffffff', '#c9a7ff', '#ff8a80', '#8fd3ff'];
-  const free = (x, z) => {
-    const nearCourt = Math.abs(x) < 9 && z > -1.5 && z < 12.6;
-    const stands = (z < -2.5 && z > -6.8 && Math.abs(x) < 8) || (x > 9.6 && x < 13.6 && z > 0 && z < 11);
-    return !nearCourt && !stands && island.top(Math.round(x), Math.round(z)) === 0;
-  };
-  for (let k = 0; k < 400 && heads.length < 70; k++) {
+  const free = (x, z) => isFree(island, x, z);
+  for (let k = 0; k < 700 && heads.length < 100; k++) {
     const x = -17 + r() * 34;
-    const z = -11 + r() * 33;
+    const z = -11 + r() * 49;
     if (!free(x, z)) continue;
     stems.push({ x, y: 0.12, z, sx: 0.06, sy: 0.24, sz: 0.06 });
     heads.push({ x, y: 0.3, z, sx: 0.2, sy: 0.16, sz: 0.2, color: colors[Math.floor(r() * colors.length)] });
   }
-  for (let k = 0; k < 300 && bushes.length < 22; k++) {
+  for (let k = 0; k < 500 && bushes.length < 30; k++) {
     const x = Math.round(-17 + r() * 34);
-    const z = Math.round(-11 + r() * 33);
+    const z = Math.round(-11 + r() * 49);
     if (!free(x, z)) continue;
     const s = 0.6 + r() * 0.3;
     bushes.push({ x, y: s / 2, z, sx: s, sy: s, sz: s });
@@ -627,8 +636,14 @@ function buildStands(group) {
   }
   for (let row = 0; row < 3; row++) {
     const x = 10.5 + row;
-    for (let z = 1; z <= 10; z++) for (let y = 0; y <= row; y++) steps.push({ x, y: y + 0.5, z });
-    for (let z = 1; z <= 10; z++) seats.push({ x, y: row + 1, z, face: -Math.PI / 2 });
+    for (let z = 1; z <= COURT.length - 1; z++) for (let y = 0; y <= row; y++) steps.push({ x, y: y + 0.5, z });
+    for (let z = 1; z <= COURT.length - 1; z++) seats.push({ x, y: row + 1, z, face: -Math.PI / 2 });
+  }
+  // A smaller stand behind the far baseline.
+  for (let row = 0; row < 2; row++) {
+    const z = COURT.length + 3.5 + row;
+    for (let x = -5; x <= 5; x++) for (let y = 0; y <= row; y++) steps.push({ x, y: y + 0.5, z });
+    for (let x = -5; x <= 5; x++) seats.push({ x, y: row + 1, z, face: Math.PI });
   }
   group.add(instanced(UNIT_BOX, lambert(BLOCK.planks()), steps, { cast: true }));
   return buildCrowd(group, seats);
@@ -645,8 +660,8 @@ function buildCrowd(group, seats) {
     const species = SPECIES_NAMES[Math.floor(r() * SPECIES_NAMES.length)];
     const def = SPECIES[species];
     const fur = def.furs[Math.floor(r() * def.furs.length)];
-    // Face the middle of the court, with a little wobble.
-    const yaw = Math.atan2(0 - seat.x, 5 - seat.z) + (r() - 0.5) * 0.3;
+    // Face the half where the game is, with a little wobble.
+    const yaw = Math.atan2(0 - seat.x, 6 - seat.z) + (r() - 0.5) * 0.3;
     fans.push({ ...seat, species, fur, yaw, shirt: SHIRTS[Math.floor(r() * SHIRTS.length)], phase: r() * 6, rate: 5 + r() * 4, hype: 0.5 + r() * 0.8 });
   }
   const bodies = new THREE.InstancedMesh(UNIT_BOX, flat('#ffffff'), fans.length);
@@ -755,12 +770,12 @@ export function buildCourt(scene, renderer) {
   const hemi = new THREE.HemisphereLight('#eaf7ff', '#b4e09a', 1.9);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight('#fff3dc', 1.7);
-  sun.position.set(-10, 18, 12);
-  sun.target.position.set(0, 0, 4.5);
+  sun.position.set(-10, 18, 14);
+  sun.target.position.set(0, 0, 6.5);
   sun.castShadow = true;
   const big = Math.min(window.innerWidth, window.innerHeight) > 700;
   sun.shadow.mapSize.set(big ? 2048 : 1024, big ? 2048 : 1024);
-  Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 16, bottom: -16, near: 2, far: 60 });
+  Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 19, bottom: -19, near: 2, far: 64 });
   sun.shadow.bias = -0.0008;
   sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
@@ -782,6 +797,11 @@ export function buildCourt(scene, renderer) {
   group.add(arcGlow);
   const hoop = buildHoop();
   group.add(hoop.group);
+  // The far hoop is scenery: the game stays on this half.
+  const farHoop = buildHoop();
+  farHoop.group.rotation.y = Math.PI;
+  farHoop.group.position.z = COURT.length;
+  group.add(farHoop.group);
   const crowd = buildStands(group);
   buildTrees(group, island);
   buildFlowers(group, island);

@@ -105,7 +105,7 @@ function withBall(game, p, dt) {
     uz /= l;
     if (uz < 0.15) uz = 0.15;
     const tx = clamp(HOOP.x + ux * 7.7, -7.1, 7.1);
-    const tz = clamp(HOOP.z + uz * 7.7, 0.6, 10.6);
+    const tz = clamp(HOOP.z + uz * 7.7, 0.6, 12.5);
     seek(p, tx, tz, 0.5);
     p.faceTarget = null;
     if (game.size > 1 && br.t <= 0) {
@@ -124,8 +124,10 @@ function withBall(game, p, dt) {
       return;
     }
     // Take the shot when it is worth enough; the bar drops as the clock runs.
+    // Shooting into a defender who's right there gets blocked, so don't.
     const bar = diff.shotBar * clamp(game.shotClock / 7, 0.45, 1);
-    if (d > 2.5 && expectedPoints(game, p) > bar && Math.random() < 0.65) {
+    const smothered = contested && def.dist < 1.3 && game.shotClock > 3;
+    if (d > 2.5 && !smothered && expectedPoints(game, p) > bar && Math.random() < 0.65) {
       game.startShot(p);
       return;
     }
@@ -180,7 +182,7 @@ function driveTarget(p, def) {
   const s = Math.sin(ang);
   const rx = ux * c - uz * s;
   const rz = ux * s + uz * c;
-  return { x: clamp(p.pos.x + rx * 3, -7.1, 7.1), z: clamp(p.pos.z + rz * 3, 1.2, 10.6) };
+  return { x: clamp(p.pos.x + rx * 3, -7.1, 7.1), z: clamp(p.pos.z + rz * 3, 1.2, 12.5) };
 }
 
 function offBall(game, p, dt) {
@@ -247,8 +249,10 @@ function defend(game, p, dt) {
   const look = handler || m;
   p.faceTarget = angleTo(p, look.pos.x, look.pos.z);
 
-  if (onBall && b.state === 'held' && !p.action && dist(p, m) < 1.3 && Math.random() < diff.stealRate * dt) {
-    game.steal(p);
+  // Swipe when the ball is on our side; now and then gamble on a shielded one.
+  if (onBall && b.state === 'held' && b.holder === m && !p.action && p.cool.steal <= 0) {
+    const st = game.stealable(p, m);
+    if ((st.exposed && Math.random() < diff.stealRate * dt) || (st.inRange && Math.random() < 0.1 * dt)) game.steal(p);
   }
 }
 
@@ -271,7 +275,7 @@ function chase(game, p) {
   const b = game.ball;
   const t = b.pos.y > 1.6 ? clamp((b.pos.y - 1.2) / 6, 0.1, 0.6) : 0.12;
   const px = clamp(b.pos.x + b.vel.x * t, -7.3, 7.3);
-  const pz = clamp(b.pos.z + b.vel.z * t, 0.3, 11.3);
+  const pz = clamp(b.pos.z + b.vel.z * t, 0.3, 14.2);
   const mates = game.teams[p.team].players;
   let chaser = null;
   let cd = 1e9;

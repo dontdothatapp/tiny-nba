@@ -1,250 +1,140 @@
-// Charms are the jokers of Tiny Hoops: you keep up to five, and each one
-// bends the shot maths. Pure data and hooks, no DOM, so the scoring engine
-// can be tested on its own.
+// Bonuses: bells fill your level bar, and every level-up lets you pick one.
+// You hold up to three; picking one you already have powers it up to LV2.
+// Pure data and hooks, no DOM, so the scoring engine can be tested alone.
 //
-// Hooks (all optional):
-//   symbol(sym, ctx, state) -> { chips, mult, xmult } | null   per landed reel
-//   score(ctx, state)       -> { chips, mult, xmult } | null   once per shot
-//   strip(counts)           -> adds symbols to your reels
-//   onMake(state)           -> grows a scaling charm
-//   flags: reelSpeed, slip, jinxSlow, jinxRange, stealBonus, speed,
-//          overkill, kaboomScores, retriggerFirst
+// Hooks (all optional; lv is the bonus level, 1 or 2):
+//   symbol(sym, ctx, lv) -> { chips, mult, xmult } | null   per landed reel
+//   score(ctx, lv)       -> { chips, mult, xmult } | null   once per shot
+//   strip(counts, lv)    -> adds symbols to your reels
+//   flags: a value per level, read with flagOf(): reelSpeed, speed, jinxSlow,
+//          jinxRange, stealReach, stealBonus, overkill, bombMult
 
 export const CHARMS = [
+  {
+    id: 'golden_hoop',
+    name: 'Golden Hoop',
+    icon: 'hoop',
+    weight: 0.6,
+    text: (lv) => `Every shot gets ×${[1.5, 2][lv - 1]} mult`,
+    score: (c, lv) => ({ xmult: [1.5, 2][lv - 1] }),
+  },
   {
     id: 'ball_hog',
     name: 'Ball Hog',
     icon: 'pig',
-    rarity: 'common',
-    price: 3,
-    text: 'Every ball gives +8 chips',
-    symbol: (s) => (s === 'ball' ? { chips: 8 } : null),
+    text: (lv) => `Each ball gives +${10 * lv} more chips`,
+    symbol: (s, c, lv) => (s === 'ball' ? { chips: 10 * lv } : null),
   },
   {
     id: 'star_gazer',
     name: 'Star Gazer',
     icon: 'star',
-    rarity: 'common',
-    price: 3,
-    text: 'Every star gives +2 mult',
-    symbol: (s) => (s === 'star' ? { mult: 2 } : null),
+    text: (lv) => `Each star gives +${2 * lv} more mult`,
+    symbol: (s, c, lv) => (s === 'star' ? { mult: 2 * lv } : null),
   },
   {
-    id: 'lucky_cat',
-    name: 'Lucky Cat',
-    icon: 'cat',
-    rarity: 'common',
-    price: 4,
-    text: '+4 mult if a bell lands',
-    score: (c) => (c.syms.includes('bell') ? { mult: 4 } : null),
-  },
-  {
-    id: 'pair_a_dise',
-    name: 'Pair-a-dise',
-    icon: 'pear',
-    rarity: 'common',
-    price: 3,
-    text: 'Pairs get +3 mult',
-    score: (c) => (c.hand.hand === 'pair' ? { mult: 3 } : null),
-  },
-  {
-    id: 'deep_diver',
-    name: 'Deep Diver',
+    id: 'deep_range',
+    name: 'Deep Range',
     icon: 'whale',
-    rarity: 'common',
-    price: 4,
-    text: '2-pointers get +40 chips',
-    score: (c) => (c.two ? { chips: 40 } : null),
-  },
-  {
-    id: 'paint_brush',
-    name: 'Paint Brush',
-    icon: 'brush',
-    rarity: 'common',
-    price: 3,
-    text: 'Shots inside the arc get +3 mult',
-    score: (c) => (!c.two ? { mult: 3 } : null),
-  },
-  {
-    id: 'buzzer_beater',
-    name: 'Buzzer Beater',
-    icon: 'clock',
-    rarity: 'common',
-    price: 3,
-    text: 'x2 mult with under 5 seconds on the shot clock',
-    score: (c) => (c.clock < 5 ? { xmult: 2 } : null),
-  },
-  {
-    id: 'slowpoke',
-    name: 'Slowpoke',
-    icon: 'snail',
-    rarity: 'common',
-    price: 4,
-    text: 'Your reels spin 25% slower',
-    reelSpeed: 0.75,
-  },
-  {
-    id: 'clover_patch',
-    name: 'Clover Patch',
-    icon: 'clover',
-    rarity: 'common',
-    price: 4,
-    text: 'Adds 2 lucky leaves to your reels (wild, +6 chips +1 mult)',
-    strip: (c) => {
-      c.leaf = (c.leaf || 0) + 2;
-    },
-  },
-  {
-    id: 'zoom_shoes',
-    name: 'Zoom Shoes',
-    icon: 'shoe',
-    rarity: 'common',
-    price: 3,
-    text: 'You run 12% faster',
-    speed: 1.12,
-  },
-  {
-    id: 'pickpocket',
-    name: 'Pickpocket',
-    icon: 'glove',
-    rarity: 'common',
-    price: 3,
-    text: 'Steals work more often and pay 1 bell',
-    stealBonus: 0.2,
-  },
-  {
-    id: 'hot_streak',
-    name: 'Hot Streak',
-    icon: 'flame',
-    rarity: 'uncommon',
-    price: 5,
-    text: '+2 mult for each basket in your current streak',
-    score: (c) => (c.streak > 0 ? { mult: 2 * c.streak } : null),
+    text: (lv) => `2-pointers get ×${lv + 1} mult`,
+    score: (c, lv) => (c.two ? { xmult: lv + 1 } : null),
   },
   {
     id: 'snowball',
     name: 'Snowball',
     icon: 'snowball',
-    rarity: 'uncommon',
-    price: 5,
-    text: 'Grows +4 chips every time you score',
-    score: (c, st) => (st.chips ? { chips: st.chips } : null),
-    onMake: (st) => {
-      st.chips = (st.chips || 0) + 4;
-    },
-    status: (st) => `+${st.chips || 0} chips`,
+    text: (lv) => `+${4 * lv} chips for every basket you've made`,
+    score: (c, lv) => (c.makes ? { chips: 4 * lv * c.makes } : null),
   },
   {
     id: 'underdog',
     name: 'Underdog',
     icon: 'dog',
-    rarity: 'uncommon',
-    price: 5,
-    text: 'x2 mult while you are behind',
-    score: (c) => (c.behind ? { xmult: 2 } : null),
+    text: (lv) => `×${lv + 1} mult while you're behind`,
+    score: (c, lv) => (c.behind ? { xmult: lv + 1 } : null),
+  },
+  {
+    id: 'lucky_clover',
+    name: 'Lucky Clover',
+    icon: 'clover',
+    text: (lv) => `Adds ${2 * lv} wild clovers to each reel (they match anything)`,
+    strip: (counts, lv) => {
+      counts.leaf = (counts.leaf || 0) + 2 * lv;
+    },
+  },
+  {
+    id: 'slowpoke',
+    name: 'Slowpoke',
+    icon: 'snail',
+    text: (lv) => `Your reels spin ${[30, 50][lv - 1]}% slower`,
+    reelSpeed: [0.7, 0.5],
   },
   {
     id: 'fireworks',
     name: 'Fireworks',
     icon: 'rocket',
-    rarity: 'uncommon',
-    price: 6,
-    text: 'Bombs give +4 mult instead of halving it, and a kaboom goes in',
-    kaboomScores: true,
-  },
-  {
-    id: 'piggy_bank',
-    name: 'Piggy Bank',
-    icon: 'piggy',
-    rarity: 'uncommon',
-    price: 5,
-    text: '+3 chips for every bell you are holding',
-    score: (c) => (c.bells > 0 ? { chips: 3 * c.bells } : null),
-  },
-  {
-    id: 'magnet',
-    name: 'Magnet',
-    icon: 'magnet',
-    rarity: 'uncommon',
-    price: 5,
-    text: 'Your reels slide 1 more cell to land a match',
-    slip: 1,
-  },
-  {
-    id: 'echo_shell',
-    name: 'Echo Shell',
-    icon: 'shell',
-    rarity: 'uncommon',
-    price: 6,
-    text: 'Your first reel scores twice',
-    retriggerFirst: true,
-  },
-  {
-    id: 'jinx_fox',
-    name: 'Jinx Fox',
-    icon: 'fox',
-    rarity: 'uncommon',
-    price: 5,
-    text: 'Jinx from further away, and the jinx reel spins 40% slower',
-    jinxSlow: 0.6,
-    jinxRange: 1.2,
-  },
-  {
-    id: 'golden_hoop',
-    name: 'Golden Hoop',
-    icon: 'hoop',
-    rarity: 'rare',
-    price: 8,
-    text: 'x1.5 mult on every shot',
-    score: () => ({ xmult: 1.5 }),
+    text: (lv) => `Bombs give +${4 * lv} mult instead of halving it, and two bombs still go in`,
+    bombMult: [4, 8],
   },
   {
     id: 'showboat',
     name: 'Showboat',
     icon: 'sparkle',
-    rarity: 'rare',
-    price: 7,
-    text: 'A shot with 3x the power it needs scores +1 point',
-    overkill: true,
+    text: (lv) => `+1 point when you beat the NEED ${[3, 2][lv - 1]} times over`,
+    overkill: [3, 2],
   },
   {
-    id: 'twin_stars',
-    name: 'Twin Stars',
-    icon: 'twinstars',
-    rarity: 'rare',
-    price: 7,
-    text: 'Triples get x2 mult',
-    score: (c) => (c.hand.hand === 'triple' ? { xmult: 2 } : null),
+    id: 'sticky_paws',
+    name: 'Sticky Paws',
+    icon: 'glove',
+    text: (lv) => (lv === 1 ? 'Longer steal reach, and a shielded ball gets stolen 1 time in 3' : 'Even longer reach, and a shielded ball gets stolen half the time'),
+    stealReach: [0.45, 0.8],
+    stealBonus: [0.27, 0.44],
+  },
+  {
+    id: 'jinx_fox',
+    name: 'Jinx Fox',
+    icon: 'fox',
+    text: (lv) => (lv === 1 ? 'Jinx from twice as far, and their reel spins 35% slower' : 'Jinx from three times as far, and their reel spins 55% slower'),
+    jinxRange: [2.3, 4.6],
+    jinxSlow: [0.65, 0.45],
+  },
+  {
+    id: 'zoom_shoes',
+    name: 'Zoom Shoes',
+    icon: 'shoe',
+    text: (lv) => `You run ${12 * lv}% faster`,
+    speed: [1.12, 1.24],
   },
 ];
 
 export const CHARM = Object.fromEntries(CHARMS.map((c) => [c.id, c]));
 
-// Fruit is used up as soon as you buy it.
-export const FRUIT = [
-  { id: 'apple', name: 'Apple', icon: 'apple', price: 2, text: 'Level up Pair (+5 chips, +1 mult)', hand: 'pair' },
-  { id: 'peach', name: 'Peach', icon: 'peach', price: 3, text: 'Level up Triple (+10 chips, +2 mult)', hand: 'triple' },
-  { id: 'cherry', name: 'Cherries', icon: 'cherry', price: 2, text: 'Level up High Roll (+5 chips, +1 mult)', hand: 'high' },
-  { id: 'coconut', name: 'Coconut', icon: 'coconut', price: 6, text: '+1 charm slot', slot: true },
-];
+// A bonus's value for a flag at its current level (undefined if it has none).
+export function flagOf(charm, flag) {
+  const v = charm.def[flag];
+  return Array.isArray(v) ? v[charm.level - 1] : v;
+}
 
-export const RARITY_WEIGHT = { common: 60, uncommon: 30, rare: 10 };
-
-export function rollCharms(n, exclude = [], rnd = Math.random) {
-  const pool = CHARMS.filter((c) => !exclude.includes(c.id));
+// Three choices for a level-up: new bonuses while you have room, and
+// upgrades for the ones you hold.
+export function rollOffers(owned, { maxBonuses, maxBonusLevel }, n = 3, rnd = Math.random) {
+  const ups = owned.filter((c) => c.level < maxBonusLevel).map((c) => ({ def: c.def, level: c.level + 1, upgrade: true }));
+  const fresh = owned.length < maxBonuses ? CHARMS.filter((d) => !owned.some((c) => c.def === d)).map((def) => ({ def, level: 1, upgrade: false })) : [];
+  const pool = [...fresh, ...ups.map((u) => ({ ...u, w: 0.8 }))];
   const out = [];
   while (out.length < n && pool.length) {
-    const total = pool.reduce((a, c) => a + RARITY_WEIGHT[c.rarity], 0);
+    const total = pool.reduce((a, o) => a + (o.w ?? o.def.weight ?? 1), 0);
     let r = rnd() * total;
-    const i = pool.findIndex((c) => (r -= RARITY_WEIGHT[c.rarity]) < 0);
+    const i = pool.findIndex((o) => (r -= o.w ?? o.def.weight ?? 1) < 0);
     out.push(pool.splice(i < 0 ? 0 : i, 1)[0]);
   }
   return out;
 }
 
-export function rollFruit(n, rnd = Math.random) {
-  const pool = [...FRUIT];
-  const out = [];
-  while (out.length < n && pool.length) out.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
-  return out;
+// Apply a picked offer to a team's bonuses.
+export function takeOffer(owned, offer) {
+  const have = owned.find((c) => c.def === offer.def);
+  if (have) have.level = offer.level;
+  else owned.push({ def: offer.def, level: 1, state: {} });
 }

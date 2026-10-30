@@ -3,7 +3,6 @@ import { iconURL } from './icons.js';
 
 export { iconURL };
 
-const CELL = 40;
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 // The slot machine over the shooter's head. Phase 1: three reels, stopped one
@@ -50,6 +49,8 @@ export class SlotMachine {
   open(opts) {
     this.opts = opts;
     this.open_ = true;
+    // One symbol's height in px, from the CSS (it changes with screen size).
+    this.cell = parseFloat(getComputedStyle(this.el).getPropertyValue('--cell')) || 60;
     this.seq = null;
     this.doneT = -1;
     this.activeT = 0;
@@ -176,7 +177,8 @@ export class SlotMachine {
     const f = document.createElement('div');
     f.className = `float ${cls}`;
     f.textContent = text;
-    f.style.left = `${4 + reel * 49 + 22}px`;
+    const r = this.reelEls[reel];
+    f.style.left = `${r.offsetLeft + r.offsetWidth / 2}px`;
     this.el.querySelector('.slot-window').appendChild(f);
     setTimeout(() => f.remove(), 900);
   }
@@ -209,7 +211,7 @@ export class SlotMachine {
     s.n++;
     const pitch = Math.min(s.n, 14);
     if (st.kind === 'hand') {
-      this.handEl.textContent = st.level > 1 ? `${st.label} LV${st.level}` : st.label;
+      this.handEl.textContent = st.label;
       this.handEl.className = `slot-hand show${st.label === 'HIGH ROLL' ? ' meh' : ''}`;
       st.match.forEach((i) => this.reels[i].el.classList.add('hit'));
       this.setCalc(st.chips, st.mult);
@@ -243,7 +245,8 @@ export class SlotMachine {
     return Math.max(0.1, 0.24 - s.n * 0.012);
   }
 
-  update(dt, anchor, vw, vh, below = false) {
+  // avoid: the on-screen buttons' rect on touch screens, kept clear.
+  update(dt, anchor, vw, vh, below = false, avoid = null) {
     if (!this.open_) return;
     this.t += dt;
     this.activeT += dt;
@@ -270,7 +273,7 @@ export class SlotMachine {
         }
       }
       const pm = ((r.p % r.L) + r.L) % r.L;
-      r.stripEl.style.transform = `translateY(${((1 - r.L - pm) * CELL).toFixed(1)}px)`;
+      r.stripEl.style.transform = `translateY(${((1 - r.L - pm) * this.cell).toFixed(1)}px)`;
     }
     const active = this.activeReel();
     if (active && this.activeT > SLOT.autoStop) this.stopReel(active, {});
@@ -303,13 +306,20 @@ export class SlotMachine {
       }
     }
 
-    // Float above the shooter (or under them in portrait), kept on screen.
-    const w = this.el.offsetWidth || 180;
-    const h = this.el.offsetHeight || 200;
-    const x = clamp(anchor.x - w / 2, 8, vw - w - 8);
-    let y = anchor.headY - h - 10;
-    if (below && anchor.footY + 24 + h < vh - 210) y = anchor.footY + 24;
-    y = clamp(y, 64, vh - h - 8);
+    // Float above the shooter (or under them in portrait), kept on screen
+    // and clear of the touch buttons.
+    const w = this.el.offsetWidth || 280;
+    const h = this.el.offsetHeight || 340;
+    let maxX = vw - w - 8;
+    let maxY = vh - h - 8;
+    if (avoid) {
+      if (below) maxY = Math.min(maxY, avoid.top - h - 8);
+      else maxX = Math.min(maxX, avoid.left - w - 8);
+    }
+    const x = clamp(anchor.x - w / 2, 8, Math.max(8, maxX));
+    let y = anchor.headY - h - 12;
+    if (below && anchor.footY + 20 + h < maxY) y = anchor.footY + 20;
+    y = clamp(y, 70, Math.max(70, maxY));
     this.el.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
   }
 

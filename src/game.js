@@ -6,6 +6,9 @@ import {
   BALL_R,
   SHOT_CLOCK,
   SLOT,
+  DEFENSE,
+  LEVELS,
+  bellsForLevel,
   MODS,
   MODES,
   DIFFICULTY,
@@ -22,7 +25,7 @@ import { Player } from './player.js';
 import { Ball } from './ball.js';
 import { thinkAI } from './ai.js';
 import { scoreShot, needFor, stripCounts, shuffledStrip, aiReels } from './scoring.js';
-import { rollCharms, rollFruit } from './charms.js';
+import { rollOffers, takeOffer, flagOf } from './charms.js';
 
 const HOOP = COURT.hoop;
 const tmp = new THREE.Vector3();
@@ -74,6 +77,17 @@ export class Game {
     this.slowTarget = 1;
     this.slowT = 0;
     this.hitstopT = 0;
+    // Under the dribbler while you guard them: green means a steal will work.
+    this.stealRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.5, 0.74, 24),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    this.stealRing.rotation.x = -Math.PI / 2;
+    this.stealRing.renderOrder = 3;
+    this.stealRing.visible = false;
+    scene.add(this.stealRing);
+    this.blockAlert = null;
+    this.cue = { steal: false, block: false };
   }
 
   start({ mode = '1v1', difficulty = 'pro', target = 11, demo = false }) {
@@ -99,17 +113,16 @@ export class Game {
     this.event = null;
     this.nextEventAt = 3 + Math.floor(Math.random() * 2);
     const seedBase = Math.floor(Math.random() * 50);
-    this.round = 0;
     this.teams = [0, 1].map((t) => ({
       idx: t,
       score: 0,
       streak: 0,
       fire: 0,
       heat: 0,
-      bells: 3,
+      bells: 0, // progress towards the next level
+      level: 1,
+      pending: 0, // level-ups waiting to be picked at the next check
       charms: [],
-      slots: 5,
-      levels: { triple: 1, pair: 1, high: 1 },
       colors: PALETTE.teams[t],
       players: [],
       stats: { fga: 0, fgm: 0, twoA: 0, twoM: 0, dunks: 0, blocks: 0, steals: 0, jinxes: 0, best: 0 },
@@ -137,53 +150,106 @@ export class Game {
     this.ui.setEvent(null);
     this.ui.setHeat(0, 0);
     this.ui.setHeat(1, 0);
-    // The menu's demo game plays with a couple of random charms for variety.
-    if (demo) for (const t of this.teams) for (const def of rollCharms(2)) t.charms.push({ def, state: {} });
+    this.stealRing.visible = false;
+    this.blockAlert = null;
     this.ui.setCharms(0, this.teams[0].charms);
     this.ui.setCharms(1, this.teams[1].charms);
-    this.ui.setBells(this.teams[0].bells);
+    this.syncLevel();
     this.setupCheck(demo ? (Math.random() < 0.5 ? 0 : 1) : 0, true);
-    if (!demo) this.openShop('draft');
   }
 
-  // ---- timeouts: the charm shop -----------------------------------------
+  // ---- levels and bonuses -------------------------------------------------
 
-  // The CPU grabs a charm (and sometimes a fruit) at every timeout.
-  cpuShop() {
-    const cpu = this.teams[1];
+  // Level-ups a team can still use: free slots take a new bonus and a level
+  // each, held bonuses below the max level take the rest.
+  levelsLeft(team) {
+    const free = (LEVELS.maxBonuses - team.charms.length) * LEVELS.maxBonusLevel;
+    const ups = team.charms.reduce((a, c) => a + LEVELS.maxBonusLevel - c.level, 0);
+    return free + ups - team.pending;
+  }
+
+  addBells(team, n, at = null) {
+    if (n <= 0 || this.levelsLeft(team) <= 0) return;
+    team.bells += n;
+    const human = team.idx === this.humanTeam;
+    if (human && at) this.ui.popup(`+${n}`, at, 'q-bell');
+    if (human) this.audio.coin();
+    while (this.levelsLeft(team) > 0 && team.bells >= bellsForLevel(team.level)) {
+      team.bells -= bellsForLevel(team.level);
+      team.level++;
+      team.pending++;
+      this.onLevel(team);
+    }
+    if (this.levelsLeft(team) <= 0) team.bells = 0;
+    this.syncLevel();
+  }
+
+  // The bar just filled: celebrate now, pick at the next dead ball.
+  onLevel(team) {
+    const p = team.players[0];
+    const at = tmp.set(p.pos.x, p.y + HEIGHTS.head + 0.5, p.pos.z);
+    if (team.idx === this.humanTeam) {
+      this.ui.popup('LEVEL UP!', at, 'q-level');
+      this.ui.levelFlash();
+      this.audio.levelUp();
+      this.fx.sparkle(at, '#ffe27a');
+    } else if (!this.demo) {
+      this.ui.popup('CPU LEVEL UP', at, 'q-small');
+    }
+  }
+
+  syncLevel() {
+    const t = this.teams[0];
+    const max = this.levelsLeft(t) <= 0 && !t.pending;
+    this.ui.setLevel(t.level, t.bells, bellsForLevel(t.level), t.pending > 0, max);
+  }
+
+  // The CPU (and demo teams) pick on the spot: an upgrade of what's working
+  // or something new, at random.
+  autoPick(team) {
     const picks = [];
-    if (cpu.charms.length < cpu.slots) {
-      const def = rollCharms(1, cpu.charms.map((c) => c.def.id))[0];
-      if (def) {
-        cpu.charms.push({ def, state: {} });
-        picks.push(def.name);
-      }
+    while (team.pending > 0) {
+      team.pending--;
+      const offer = rollOffers(team.charms, LEVELS, 1)[0];
+      if (!offer) continue;
+      takeOffer(team.charms, offer);
+      picks.push(offer);
+      const c = team.charms.find((x) => x.def === offer.def);
+      this.ui.setCharms(team.idx, team.charms);
+      this.ui.charmTrigger(team.idx, c);
     }
-    if (Math.random() < this.diff.cpuFruit) {
-      const fruit = rollFruit(1).find((f) => f.hand);
-      if (fruit) {
-        cpu.levels[fruit.hand]++;
-        picks.push(fruit.name);
-      }
-    }
-    this.ui.setCharms(1, cpu.charms);
     return picks;
   }
 
-  openShop(kind) {
-    if (kind === 'shop') {
-      this.round++;
-      // Allowance plus a little interest on what you saved.
-      const you = this.teams[0];
-      this.addBells(you, 2 + Math.min(3, Math.floor(you.bells / 5)));
+  // At a check: hand out level-ups. Yours pause the game for a pick.
+  runLevelUps(after) {
+    let cpuPicks = [];
+    for (const t of this.teams) if (t.idx !== this.humanTeam && t.pending) cpuPicks = cpuPicks.concat(this.autoPick(t));
+    const you = this.teams[this.humanTeam];
+    if (!you || !you.pending) return false;
+    const offers = rollOffers(you.charms, LEVELS, 3);
+    if (!offers.length) {
+      you.pending = 0;
+      this.syncLevel();
+      return false;
     }
-    const cpuPicks = this.cpuShop();
     this.paused = true;
-    this.onShop?.(kind, cpuPicks, () => {
-      this.paused = false;
-      this.ui.setCharms(0, this.teams[0].charms);
-      this.ui.setBells(this.teams[0].bells);
+    this.onLevelUp?.({
+      level: you.level - you.pending + 1,
+      offers,
+      cpuPicks,
+      done: (offer) => {
+        you.pending--;
+        takeOffer(you.charms, offer);
+        this.ui.setCharms(0, you.charms);
+        this.ui.charmTrigger(0, you.charms.find((c) => c.def === offer.def));
+        this.syncLevel();
+        this.paused = false;
+        // Two level-ups at once: pick again.
+        if (!you.pending || !this.runLevelUps(after)) after?.();
+      },
     });
+    return true;
   }
 
   diffFor(p) {
@@ -244,7 +310,7 @@ export class Game {
     const o = this.teams[off].players;
     const d = this.teams[1 - off].players;
     const spots = [
-      { x: rand(-0.6, 0.6), z: 9.3 },
+      { x: rand(-0.6, 0.6), z: 9.6 },
       ...(Math.random() < 0.5
         ? [
             { x: -5.6, z: 6.1 },
@@ -298,20 +364,16 @@ export class Game {
 
     const name = this.teams[off].colors.name;
     const title = off === this.humanTeam ? 'YOUR BALL' : this.demo ? `${name} BALL` : 'CPU BALL';
-    const timeout = !this.demo && this.checks > 0 && (this.checks + 1) % 4 === 0;
-    if (this.updateEvents()) {
-      if (timeout) this.openShop('shop');
-      return;
-    }
-    if (timeout) {
-      this.openShop('shop');
-      this.say(title, 'Check', 900);
-      return;
-    }
-    // The first check of a game doubles as the one-line tutorial.
-    const first = !this.demo && !this.tipShown;
-    if (first) this.tipShown = true;
-    this.say(title, first ? 'Shoot spins the reels: get three in a row' : 'Check', first ? 2000 : 900);
+    if (this.demo) for (const t of this.teams) this.autoPick(t);
+    // A level-up pick comes first; the check announcement waits for it.
+    const announce = () => {
+      if (this.updateEvents()) return;
+      // The first check of a game doubles as the one-line tutorial.
+      const first = !this.demo && !this.tipShown;
+      if (first) this.tipShown = true;
+      this.say(title, first ? 'Shoot spins the reels: get three in a row' : 'Check', first ? 2000 : 900);
+    };
+    if (this.demo || !this.runLevelUps(announce)) announce();
   }
 
   say(title, sub, ms, voice = 440) {
@@ -422,15 +484,22 @@ export class Game {
         thinkAI(this, p, dt);
       } else thinkAI(this, p, dt);
     }
+    this.updateShield(dt);
     for (const p of this.players) {
       if (p.pendingJump >= 0) {
         p.pendingJump -= dt;
         if (p.pendingJump < 0) this.jump(p);
       }
       const a = p.action;
-      if (a?.type === 'shot' && a.aiResult && !a.released && a.t >= a.aiRelease) this.resolveShot(p, a.aiResult, { mini: true, syms: a.aiSyms });
+      if (a?.type === 'shot' && a.aiResult && !a.released && a.t >= a.aiRelease) {
+        // You can block a CPU jump shot you didn't get to jinx.
+        const q = this.findBlocker(p, this.ball.pos, { jumpShot: true });
+        if (q) this.blockJumper(p, q);
+        else this.resolveShot(p, a.aiResult, { mini: true, syms: a.aiSyms });
+      }
       if (a?.type === 'dunk' && !a.slammed && a.t >= a.dur) this.slam(p);
     }
+    if (this.blockAlert && (this.time > this.blockAlert.until || this.phase !== 'live')) this.blockAlert = null;
     for (const p of this.players) p.step(dt);
     this.separate();
     this.updateBall(dt);
@@ -470,11 +539,11 @@ export class Game {
   // ---- shooting: the slot machine ---------------------------------------
 
   teamMult(team, flag) {
-    return team.charms.reduce((a, c) => a * (c.def[flag] || 1), 1);
+    return team.charms.reduce((a, c) => a * (flagOf(c, flag) ?? 1), 1);
   }
 
   teamSum(team, flag) {
-    return team.charms.reduce((a, c) => a + (c.def[flag] || 0), 0);
+    return team.charms.reduce((a, c) => a + (flagOf(c, flag) ?? 0), 0);
   }
 
   // Everything the scoring engine needs to know about a shot from here.
@@ -488,13 +557,10 @@ export class Game {
       d,
       two,
       contest,
-      need: needFor({ d, two, contest, hoop: MODS.hoop, round: this.round }),
+      need: needFor({ d, two, contest, hoop: MODS.hoop }),
       charms: team.charms,
-      levels: team.levels,
-      clock: this.shotClock,
       behind: team.score < other.score,
-      streak: team.streak,
-      bells: team.bells,
+      makes: team.stats.fgm,
     };
   }
 
@@ -608,6 +674,17 @@ export class Game {
     p.action.aiResult = scoreShot(syms, ctx);
     p.action.aiSyms = syms;
     p.action.aiRelease = 0.42;
+    this.alertBlock(p, 0.42);
+  }
+
+  // A CPU shot or dunk right next to you: flash BLOCK and slow time a touch.
+  alertBlock(shooter, window) {
+    const c = this.controlled;
+    if (!c || this.humanTeam < 0 || c.team === shooter.team || c.airborne) return;
+    if (Math.hypot(c.pos.x - shooter.pos.x, c.pos.z - shooter.pos.z) > DEFENSE.blockAlert) return;
+    this.blockAlert = { shooter, until: this.time + window + 0.1 };
+    this.ui.popup('!', tmp.set(c.pos.x, c.y + HEIGHTS.head + 0.4, c.pos.z), 'q-alert');
+    this.slowmo(0.4, 0.35);
   }
 
   contest(p) {
@@ -637,15 +714,6 @@ export class Game {
       const diff = this.diffFor(q);
       if (Math.random() < diff.contest) q.pendingJump = rand(0.06, 0.2) + (1 - diff.contest) * 0.12;
     }
-  }
-
-  addBells(team, n, at = null) {
-    if (n <= 0) return;
-    team.bells += n;
-    if (team.idx !== this.humanTeam) return;
-    this.ui.setBells(team.bells);
-    if (at) this.ui.popup(`+${n}`, at, 'q-bell');
-    this.audio.coin();
   }
 
   resolveShot(p, res, { mini = false, jinxer = null, syms = null } = {}) {
@@ -782,6 +850,7 @@ export class Game {
     this.audio.hop();
     this.fx.dust(p.pos, 1.2);
     this.scheduleContests(p, 3.2);
+    this.alertBlock(p, p.action.dur);
   }
 
   slam(p) {
@@ -792,22 +861,18 @@ export class Game {
     st.fga++;
     const f = p.forward();
     b.pos.set(p.pos.x + f.x * 0.08, p.y + HEIGHTS.slam, p.pos.z + f.z * 0.08);
-    // A defender in the air near the ball swats it.
-    for (const q of this.opponents(p)) {
-      if (!q.airborne) continue;
-      const qf = q.forward();
-      const hand = tmp.set(q.pos.x + qf.x * 0.15, q.y + HEIGHTS.handsUp, q.pos.z + qf.z * 0.15);
-      if (hand.distanceTo(b.pos) < 0.7) {
-        p.hasBall = false;
-        p.action = null;
-        p.cool.grab = 0.5;
-        p.setExpression('shock', 1.2);
-        b.state = 'loose';
-        b.holder = null;
-        b.vel.set(a.ux * rand(3, 5) + rand(-1.5, 1.5), rand(0.5, 2.5), a.uz * rand(3, 5));
-        this.onBlock(q, 'REJECTED!');
-        return;
-      }
+    // A defender in the air next to the ball swats it.
+    const q = this.findBlocker(p, b.pos);
+    if (q) {
+      p.hasBall = false;
+      p.action = null;
+      p.cool.grab = 0.5;
+      p.setExpression('shock', 1.2);
+      b.state = 'loose';
+      b.holder = null;
+      b.vel.set(a.ux * rand(3, 5) + rand(-1.5, 1.5), rand(0.5, 2.5), a.uz * rand(3, 5));
+      this.onBlock(q, 'REJECTED!');
+      return;
     }
     const make = Math.random() < 0.94 - 0.45 * this.contest(p);
     p.hasBall = false;
@@ -847,51 +912,153 @@ export class Game {
     p.vy = PLAYER.blockJumpV * MODS.jump;
     p.y = 0.01;
     p.launch = 1;
+    p.jumpT = this.time;
     p.action = { type: 'block', t: 0 };
     p.vel.multiplyScalar(0.6);
     if (MODS.jump > 1) this.audio.boing();
   }
 
-  steal(p) {
-    if (p.cool.steal > 0 || p.action || p.airborne) return;
-    p.cool.steal = p.human ? 0.6 : 0.9;
-    p.action = { type: 'steal', t: 0, dur: 0.28 };
+  // The dribbler keeps the ball on the side away from the nearest defender,
+  // after a moment to react. Get round to the ball side, or catch them
+  // switching hands, and the ball is yours.
+  updateShield(dt) {
     const b = this.ball;
-    const h = b.state === 'held' ? b.holder : null;
-    if (!h || h.team === p.team) return;
-    const dx = h.pos.x - p.pos.x;
-    const dz = h.pos.z - p.pos.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 1.5) {
-      p.action = { type: 'reach', t: 0, dur: 0.4 };
+    for (const p of this.players) p.guarded = false;
+    if (b.state !== 'held') return;
+    const h = b.holder;
+    let q = null;
+    let qd = 2.2;
+    for (const o of this.opponents(h)) {
+      const d = Math.hypot(o.pos.x - h.pos.x, o.pos.z - h.pos.z);
+      if (d < qd) {
+        qd = d;
+        q = o;
+      }
+    }
+    if (!q || h.action?.type === 'juke') {
+      h.shieldT = 0;
       return;
     }
+    h.guarded = true;
+    const f = h.forward();
+    // > 0: the defender is on the dribbler's right.
+    const side = ((q.pos.x - h.pos.x) * f.z - (q.pos.z - h.pos.z) * f.x) / (qd || 1);
+    const want = side > 0 ? -1 : 1;
+    if (want === h.dribbleSide || Math.abs(side) < 0.2) {
+      h.shieldT = 0;
+      return;
+    }
+    h.shieldT = (h.shieldT || 0) + dt;
+    if (h.shieldT >= (h.human ? 0.16 : this.diffFor(h).shieldLag)) {
+      h.dribbleSide = want;
+      h.shieldT = 0;
+    }
+  }
+
+  // Can p swipe the ball from dribbler h right now? In range when close to
+  // the dribbler; exposed when the ball is nearer to you than their body is.
+  stealable(p, h) {
+    const b = this.ball;
+    const no = { inRange: false, exposed: false, dh: 99 };
+    if (b.state !== 'held' || b.holder !== h || h.team === p.team) return no;
+    const t = h.action?.type;
+    if (t === 'shot' || t === 'dunk' || t === 'hang' || t === 'hold') return { ...no, locked: true };
+    const extra = this.teamSum(this.teams[p.team], 'stealReach');
+    const dh = Math.hypot(h.pos.x - p.pos.x, h.pos.z - p.pos.z);
+    const db = Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z);
+    const inRange = dh <= DEFENSE.stealRange + extra;
+    const exposed = inRange && t !== 'juke' && db <= DEFENSE.stealReach + extra && db < dh - DEFENSE.stealMargin;
+    return { inRange, exposed, dh };
+  }
+
+  steal(p) {
+    if (p.cool.steal > 0 || p.action || p.airborne) return;
+    p.cool.steal = DEFENSE.stealCool;
+    const b = this.ball;
+    const h = b.state === 'held' ? b.holder : null;
+    const team = this.teams[p.team];
+    const head = (q) => tmp.set(q.pos.x, q.y + HEIGHTS.head + 0.35, q.pos.z);
+    const st = h ? this.stealable(p, h) : { inRange: false };
+    if (!st.inRange) {
+      p.action = { type: 'steal', t: 0, dur: 0.28 };
+      if (p.human && h && h.team !== p.team && !st.locked) this.ui.popup('TOO FAR', head(p), 'q-miss');
+      this.audio.whiff();
+      return;
+    }
+    const dx = h.pos.x - p.pos.x;
+    const dz = h.pos.z - p.pos.z;
+    const d = Math.hypot(dx, dz) || 1;
     p.facing = Math.atan2(dx, dz);
-    const stealer = this.teams[p.team];
-    let chance = (p.human ? 0.33 : this.diffFor(p).stealSkill) + this.teamSum(stealer, 'stealBonus');
-    if (h.action?.type === 'shot' || h.action?.type === 'dunk') chance = 0;
-    if (h.action?.type === 'juke') chance *= 0.4;
-    // Reaching for the ball's side of the body works better.
-    if (Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z) < 0.95) chance += 0.15;
-    else chance -= 0.1;
+    const lunge = { dx: dx / d, dz: dz / d };
+    this.fx.swipe(p.pos, p.facing);
+    const chance = st.exposed ? DEFENSE.stealGood : DEFENSE.stealBad + this.teamSum(team, 'stealBonus');
+    const yours = p.team === this.humanTeam || this.demo;
     if (Math.random() < chance) {
       h.hasBall = false;
-      h.cool.grab = 0.5;
-      h.setExpression('shock', 1);
-      b.holder = null;
-      b.state = 'loose';
-      b.vel.set((-dx / d) * 2 + rand(-1, 1), 2.4, (-dz / d) * 2 + rand(-1, 1));
-      stealer.stats.steals++;
-      p.setExpression('happy', 1);
-      this.ui.popup('STEAL!', tmp.set(p.pos.x, HEIGHTS.head, p.pos.z), 'q-hype');
-      this.addBells(stealer, this.teamSum(stealer, 'stealBonus') > 0 ? 2 : 1, tmp.set(p.pos.x, HEIGHTS.head + 0.6, p.pos.z));
-      this.fx.dust(b.pos, 0.8);
-      this.hitstop(0.06);
+      h.cool.grab = 0.6;
+      h.setExpression('shock', 1.2);
+      if (h.action?.type === 'juke') h.action = null;
+      this.giveBall(p);
+      p.action = { type: 'steal', t: 0, dur: 0.24, ...lunge };
+      team.stats.steals++;
+      p.setExpression('happy', 1.2);
+      this.ui.popup('STOLEN!', head(p), yours ? 'q-hype' : 'q-bad');
+      this.addBells(team, 1, tmp.set(p.pos.x, HEIGHTS.head + 0.9, p.pos.z));
+      this.fx.sparkle(b.pos, '#ffffff');
+      this.fx.dust(p.pos, 0.8);
+      this.hitstop(0.09);
+      this.rig.punch(0.35);
+      buzz(30);
       this.audio.steal();
-      this.crowdReact(p.team, 0.6);
+      this.crowdReact(p.team, 0.7);
     } else {
-      p.action = { type: 'reach', t: 0, dur: 0.55 };
+      // A miss leaves you off balance for a moment: that's the risk.
+      p.action = { type: 'whiff', t: 0, dur: DEFENSE.whiffSlow, ...lunge };
+      if (p.human || h.human) this.ui.popup(st.exposed ? 'SO CLOSE' : 'WHIFF!', head(p), 'q-miss');
+      if (h.human) h.setExpression('happy', 0.8);
+      this.audio.whiff();
     }
+  }
+
+  // Who blocks this shot or dunk: a defender in the air with their hands up
+  // beside the ball. The CPU can't block your jump shots (you beat the
+  // reels for those), only your dunks. Tells you why your own block missed.
+  findBlocker(shooter, ball, { jumpShot = false } = {}) {
+    for (const q of this.opponents(shooter)) {
+      if (jumpShot && !q.human) continue;
+      const dh = Math.hypot(q.pos.x - ball.x, q.pos.z - ball.z);
+      const range = q.human ? DEFENSE.blockRange : 0.95;
+      if (q.airborne && q.y + HEIGHTS.handsUp >= ball.y - DEFENSE.blockHeight && dh <= range) return q;
+    }
+    const c = this.controlled;
+    if (!c || c.team === shooter.team || this.humanTeam < 0) return null;
+    const dh = Math.hypot(c.pos.x - ball.x, c.pos.z - ball.z);
+    if (dh > DEFENSE.blockAlert + 1) return null;
+    const at = tmp.set(c.pos.x, c.y + HEIGHTS.head + 0.35, c.pos.z);
+    if (c.airborne && dh > DEFENSE.blockRange) this.ui.popup('TOO FAR', at, 'q-miss');
+    else if (c.airborne) this.ui.popup(c.vy > 0 ? 'TOO LATE' : 'TOO EARLY', at, 'q-miss');
+    else if (this.time - (c.jumpT ?? -9) < 1) this.ui.popup('TOO EARLY', at, 'q-miss');
+    return null;
+  }
+
+  blockJumper(p, q) {
+    const a = p.action;
+    const b = this.ball;
+    a.released = true;
+    p.hasBall = false;
+    p.cool.grab = 0.5;
+    p.setExpression('shock', 1.2);
+    this.teams[p.team].stats.fga++;
+    b.state = 'loose';
+    b.holder = null;
+    let ux = p.pos.x - q.pos.x;
+    let uz = p.pos.z - q.pos.z;
+    const l = Math.hypot(ux, uz) || 1;
+    ux /= l;
+    uz /= l;
+    b.vel.set(ux * rand(3, 4.5) + rand(-1, 1), rand(1.5, 3), uz * rand(3, 4.5));
+    this.resetClockOnGrab = true;
+    this.onBlock(q, 'BLOCKED!');
   }
 
   juke(p, dir) {
@@ -963,7 +1130,7 @@ export class Game {
     const d = Math.hypot(r.pos.x - p.pos.x, r.pos.z - p.pos.z);
     const T = clamp(d / 15, 0.16, 0.65);
     const tx = clamp(r.pos.x + r.vel.x * T * 0.7, -7.2, 7.2);
-    const tz = clamp(r.pos.z + r.vel.z * T * 0.7, 0.4, 11.2);
+    const tz = clamp(r.pos.z + r.vel.z * T * 0.7, 0.4, 13.8);
     const f = p.forward();
     const b = this.ball;
     p.hasBall = false;
@@ -1001,8 +1168,11 @@ export class Game {
     b.rimOn = true;
     b.setTrail(false);
     this.teams[q.team].stats.blocks++;
+    this.blockAlert = null;
     q.setExpression('happy', 1.2);
-    this.ui.popup(label, tmp.set(b.pos.x, b.pos.y + 0.6, b.pos.z), 'q-hype');
+    this.ui.popup(label, tmp.set(b.pos.x, b.pos.y + 0.6, b.pos.z), q.team === this.humanTeam || this.demo ? 'q-hype' : 'q-bad');
+    this.addBells(this.teams[q.team], 1, tmp.set(q.pos.x, q.y + HEIGHTS.head + 0.5, q.pos.z));
+    this.fx.sparkle(b.pos, '#ffffff');
     this.audio.block();
     this.rig.shake(0.3);
     this.rig.punch(0.6);
@@ -1199,8 +1369,6 @@ export class Game {
     if (other.fire > 0) this.fireOff(other);
     other.streak = 0;
     team.streak++;
-    for (const c of team.charms) c.def.onMake?.(c.state);
-    if (team.idx === this.humanTeam) this.ui.setCharms(team.idx, team.charms);
     this.addBells(team, s.two ? 3 : 2);
     // Heat: bigger overkills heat you up faster; three in a row usually does it.
     const over = s.dunk ? 1.5 : s.power / s.need;
@@ -1273,8 +1441,31 @@ export class Game {
     }
   }
 
+  // While you guard the dribbler: the ring under them (green = a steal will
+  // work, amber = the ball is shielded) and which buttons should glow.
+  updateCues() {
+    const c = this.controlled;
+    const b = this.ball;
+    const ring = this.stealRing;
+    this.cue.steal = false;
+    this.cue.block = !!this.blockAlert;
+    ring.visible = false;
+    if (!c || this.phase !== 'live' || b.state !== 'held' || b.holder.team === c.team) return;
+    const h = b.holder;
+    const st = this.stealable(c, h);
+    if (st.locked || st.dh > DEFENSE.stealRange + 1.4) return;
+    ring.visible = true;
+    ring.position.set(h.pos.x, 0.05, h.pos.z);
+    const ready = c.cool.steal <= 0 && !c.action;
+    ring.material.color.set(st.exposed ? '#5fe07a' : st.inRange ? '#ffb547' : '#ffffff');
+    ring.material.opacity = st.inRange ? 0.95 : 0.35;
+    ring.scale.setScalar(st.exposed ? 1 + Math.sin(this.time * 18) * 0.08 : 1);
+    this.cue.steal = st.exposed && ready;
+  }
+
   // Per rendered frame: animation and particles (dt already time-scaled).
   render(dt) {
+    this.updateCues();
     const b0 = this.ball;
     for (const p of this.players) {
       p.lookAt = b0.holder === p ? null : b0.pos;

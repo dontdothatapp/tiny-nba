@@ -1,6 +1,6 @@
 import { pixelCanvas } from './voxel.js';
 
-// 12x12 pixel icons for reel symbols, charms and fruit, as data URLs.
+// 12x12 pixel icons for reel symbols and bonuses, as data URLs.
 const C = {
   K: '#4a3020',
   W: '#ffffff',
@@ -38,29 +38,17 @@ const MAPS = {
   flame: ['.....V......', '....VV......', '....VTV..V..', '...VTTV.VV..', '..VTTTTVVV..', '..VTTUTTTV..', '.VTTUUUTTV..', '.VTUUUUUTTV.', '.VTUUUUUUTV.', '.VTTUUUUTTV.', '..VTTTTTTV..', '...VVVVVV...'],
   leaf: ['............', '..GGG..GGG..', '.GGGGGGGGGG.', '.GGGgGGgGGG.', '..GGGgGgGG..', '....GgGg....', '..GGGgGgGG..', '.GGGgGGgGGG.', '.GGGGGGGGGG.', '..GGG.gGGG..', '......g.....', '.....g......'],
   pig: ['..P......P..', '.PPP....PPP.', '.PPPPPPPPPP.', 'PPPPPPPPPPPP', 'PPKPPPPPPKPP', 'PPPPPPPPPPPP', 'PPPPppppPPPP', 'PPPpKppKpPPP', 'PPPPppppPPPP', '.PPPPPPPPPP.', '..PPPPPPPP..', '............'],
-  cat: ['.K........K.', '.KK......KK.', '.KWK....KWK.', '.KWWKKKKWWK.', 'KWWWWWWWWWWK', 'KWKWWWWWWKWK', 'KWWWWPPWWWWK', 'KWWWWWWWWWWK', '.KRRRRRRRRK.', '..KWWYYWWK..', '...KKYYKK...', '............'],
-  pear: ['......nn....', '.....nG.....', '....GGg.....', '....YYY.....', '...YYYYY....', '...YYYYY....', '..YYYYYYY...', '.YYYYYYYYY..', '.YYUYYYYyY..', '.YUYYYYyyY..', '..YYYYYYY...', '...yyyyy....'],
   whale: ['............', '.........B.B', '..........B.', '...bbbbbb.B.', '..bBBBBBBbB.', '.bBBBBBBBBb.', '.bBKBBBBBBb.', '.bBBBBBBBBb.', '.bWWWWWWWb..', '..bWWWWWb...', '...bbbbb....', '............'],
-  brush: ['..........nn', '.........nNn', '........nNn.', '.......nNn..', '......nNn...', '.....SSs....', '....SSs.....', '...BBB......', '..BBBB......', '.BBBb.......', '.BBb........', '.b..........'],
-  clock: ['...KKKKKK...', '..KWWWWWWK..', '.KWWWKWWWWK.', 'KWWWWKWWWWWK', 'KWWWWKWWWWWK', 'KWWWWKKKKWWK', 'KWWWWWWWWWWK', 'KWWWWWWWWWWK', '.KWWWWWWWWK.', '..KWWWWWWK..', '...KKKKKK...', '............'],
   snail: ['............', '.....nnnn...', '....nNNNNn..', '...nNnnnNNn.', '...nNnNnNNn.', '...nNnnNNNn.', '.G..nNNNNn..', 'GKG..nnnn...', 'GGGGGGGGGGG.', '.GGGGGGGGGG.', '............', '............'],
   clover: ['............', '..GGG..GGG..', '.GGGGGGGGGG.', '.GGGgGGgGGG.', '..GGGgGgGG..', '....GgGg....', '..GGGgGgGG..', '.GGGgGGgGGG.', '.GGGGGGGGGG.', '..GGG.gGGG..', '......g.....', '.....g......'],
-  snowball: ['............', '....WWWW....', '..WWWWWWWW..', '.WWWWWWWBWW.', '.WWWWWWWWBW.', 'WWWWWWWWWWBW', 'WWWWWWWWWWBW', 'WWWWWWWWWBBW', '.WWWWWWWBBW.', '.WWWWWBBBW..', '..WWWWWWW...', '....WWWW....'],
+  snowball: ['....bbbb....', '..bbWWWWbb..', '.bWWWWWWWWb.', '.bWWWWWWWBb.', 'bWWWWWWWWWBb', 'bWWWWWWWWWBb', 'bWWWWWWWWBBb', 'bWWWWWWWWBBb', '.bWWWWWWBBb.', '.bBWWWBBBBb.', '..bbBBBBbb..', '....bbbb....'],
   dog: ['............', '.nn......nn.', 'nNNNNNNNNNNn', 'nNNNNNNNNNNn', 'nnNKNNNNKNnn', 'nnNNNNNNNNnn', '.nNNNCCNNNn.', '..NNCKKCNN..', '..NNCCCCNN..', '...NNPPNN...', '....NPPN....', '............'],
   rocket: ['.....RR.....', '....RWWR....', '....WWWW....', '....WBBW....', '....WBBW....', '....WWWW....', '...RWWWWR...', '..RRWWWWRR..', '..R.WWWW.R..', '....OYYO....', '.....OO.....', '.....Y......'],
-  magnet: ['............', '..RRR..SSS..', '..RRR..SSS..', '..RRR..SSS..', '..RRR..RRR..', '..RRR..RRR..', '..RRR..RRR..', '..RRRRRRRR..', '..rRRRRRRr..', '...rrrrrr...', '............', '............'],
-  shell: ['............', '.....PP.....', '....PPPP....', '...PpPPpP...', '..PPpPPpPP..', '.PPPpPPpPPP.', '.PpPpPPpPpP.', '.PpPpPPpPpP.', '.PPPPPPPPPP.', '..pppPPppp..', '....pppp....', '............'],
   hoop: ['............', '..yyyyyyyy..', '.yYYYYYYYYy.', 'yY........Yy', '.yYYYYYYYYy.', '..yWyWyWyy..', '...WyWyWy...', '...yWyWyW...', '....WyWy....', '....yWyW....', '.....WW.....', '............'],
   sparkle: ['.....Y......', '.....Y......', '....YWY.....', 'YYYYWWWYYYY.', '....YWY.....', '.....Y...L..', '.....Y..LWL.', '.........L..', '..B.........', '.BWB........', '..B.........', '............'],
   fox: ['.o........o.', '.oO......Oo.', '.oOO....OOo.', '.oOOOOOOOOo.', 'oOOOOOOOOOOo', 'oOKOOOOOOKOo', 'oOOOOOOOOOOo', '.oWWOOOOWWo.', '..oWWKKWWo..', '...oWWWWo...', '....oooo....', '............'],
-  glove: ['............', '..W.W.W.....', '.WWWWWWW....', '.WWWWWWW....', '.WWWWWWW.WW.', '.WWWWWWWWWW.', '.WWWWWWWWW..', '.WWWWWWWW...', '..WWWWWW....', '..RRRRRR....', '..RRRRRR....', '............'],
+  glove: ['..s.s.s.....', '.sWsWsWs....', '.sWsWsWs....', '.sWWWWWs.s..', '.sWWWWWWsWs.', '.sWWWWWWWWs.', '.sWWWWWWWs..', '..sWWWWWs...', '..sWWWWWs...', '..RRRRRRR...', '..rrrrrrr...', '............'],
   shoe: ['............', '............', '...RRR......', '...RWR......', '...RRRR.....', '...RRRRRR...', '..RRRRRRRRR.', '.RRRRRRRRRRR', '.WWWWWWWWWWW', '..KK.KK.KK..', '............', '............'],
-  piggy: ['.....YY.....', '.....yy.....', '..PPPPPPPP..', '.PPPPPPPPPP.', 'PPPKPPPPPPPP', 'PPPPPPPPPPPp', 'PPPPPPPPPpPp', '.PPPPPPPPPP.', '..PP....PP..', '..pp....pp..', '............', '............'],
-  twinstars: ['..Y.........', '..Y.........', 'YYUYY.......', '.YYY........', '.Y.Y....Y...', '........Y...', '......YYUYY.', '.......YYY..', '.......Y.Y..', '............', '............', '............'],
-  apple: ['.....n......', '.....n.GG...', '...RRnRGG...', '..RRRRRRRR..', '.RRWRRRRRRR.', '.RWRRRRRRRR.', '.RRRRRRRRRR.', '.RRRRRRRRRR.', '.RRRRRRRRrR.', '..RRRRRRrR..', '...RRrRRR...', '............'],
-  peach: ['.....n......', '....nGG.....', '...PPGGPP...', '..PPPPPPPP..', '.PPWPPPpPPP.', '.PWPPPPpPPP.', '.PPPPPPpPPP.', '.PPPPPPpPPP.', '.PPPPPPpPPP.', '..PPPPPPPP..', '...PPPPPP...', '............'],
-  cherry: ['.......gg...', '......g.g...', '.....g...g..', '....g.....g.', '...g......g.', '..RR.....RR.', '.RWRR...RWRR', '.RRRR...RRRR', '.RRRr...RRRr', '..rr.....rr.', '............', '............'],
-  coconut: ['............', '....nnnn....', '..nnNNNNnn..', '.nNNNNNNNNn.', '.nNKNNNKNNn.', 'nNNNNNNNNNNn', 'nNNNNKNNNNNn', 'nNNNNNNNNNNn', '.nNNNNNNNNn.', '..nnNNNNnn..', '....nnnn....', '............'],
 };
 
 function drawBall({ px }) {

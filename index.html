@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Tiny Hoops</title>
-<meta name="description" content="A tiny, weird half-court basketball game for phone and desktop. Shots are slot machines.">
+<meta name="description" content="A tiny, weird basketball game for phone and desktop. Shots are slot machines.">
 <meta name="theme-color" content="#8fd3ff">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,7 +34,10 @@
       </div>
       <div class="sub"><span id="target">FIRST TO 11</span><span id="clear-tag" hidden>Take it back</span><span id="event-tag" hidden></span></div>
     </div>
-    <div class="charmbar you"><span class="bellbox"><i id="bells-ico" class="bell-ico"></i><b id="bells">3</b></span><div class="charms" id="charms0"></div></div>
+    <div class="charmbar you">
+      <div class="lvbox" id="lvbox" title="Bells fill your level bar. Each level, pick a bonus."><i id="bells-ico" class="bell-ico"></i><b class="lv" id="lv">LV 1</b><span class="lvbar"><span class="lvfill" id="lvfill"></span><span class="lvtext" id="lvtext">0/5</span></span></div>
+      <div class="charms" id="charms0"></div>
+    </div>
     <div class="charmbar cpu"><div class="charms" id="charms1"></div></div>
     <p id="charm-tip" hidden></p>
     <button id="btn-pause" class="round" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg></button>
@@ -64,7 +67,7 @@
           </div>
         </div>
         <div class="opt">
-          <span class="lbl" id="lbl-level">Level</span>
+          <span class="lbl" id="lbl-level">Difficulty</span>
           <div class="seg" id="opt-level" role="group" aria-labelledby="lbl-level">
             <button id="level-rookie" data-v="rookie">Rookie</button><button id="level-pro" data-v="pro">Pro</button><button id="level-legend" data-v="legend">Legend</button>
           </div>
@@ -82,8 +85,9 @@
             <dt>Move</dt><dd><span class="k">WASD or arrow keys</span><span class="t">Left thumb, anywhere</span></dd>
             <dt>Shoot</dt><dd><span class="k"><kbd>Space</kbd> spins three reels; press again to stop each one</span><span class="t">SHOOT spins three reels; tap to stop each one</span></dd>
             <dt>Score</dt><dd>Your reels make a hand: a pair, a triple or a high roll. <span class="sym" data-sym="ball"></span> adds chips, <span class="sym" data-sym="star"></span> adds mult, <span class="sym" data-sym="bell"></span> pays bells, <span class="sym" data-sym="bomb"></span> halves mult. Chips × mult has to beat the shot's NEED.</dd>
-            <dt>Charms</dt><dd>Spend bells at timeouts on charms that bend the maths, and fruit that levels up your hands. The defence gets tougher every round.</dd>
-            <dt>Jinx</dt><dd>When the CPU shoots and you're right on them, you stop their last reel. Make it a dud.</dd>
+            <dt>Level up</dt><dd>Bells fill your level bar: baskets, steals, blocks and <span class="sym" data-sym="bell"></span> on the reels all pay. Each level, pick a bonus. Hold up to three; pick one again to power it up.</dd>
+            <dt>Steal</dt><dd>Get close to the dribbler. When the ring under them turns <b class="green">green</b>, the ball is on your side: steal! Amber means it's shielded, and a miss leaves you off balance.</dd>
+            <dt>Defend shots</dt><dd>Right on a CPU shooter, you get to stop their last reel: make it a dud (that's a jinx). When <span class="k"><kbd>Space</kbd></span><span class="t">the button</span> flashes BLOCK, jump as they go up.</dd>
             <dt>Dunk</dt><dd><span class="k">Near the rim, tap <kbd>Space</kbd>. No reels, but it can be blocked</span><span class="t">Near the rim, tap DUNK. No reels, but it can be blocked</span></dd>
             <dt>Moves</dt><dd><span class="k"><kbd>Shift</kbd> juke or steal · <kbd>E</kbd> pass (3 on 3)</span><span class="t">JUKE or STEAL · PASS (3 on 3)</span></dd>
           </dl>
@@ -97,14 +101,13 @@
     </div>
   </section>
 
-  <section id="shop" class="screen" hidden>
-    <div class="card shop-card">
-      <div class="keeper"><img id="keeper-face" alt="Biscuit the shopkeeper"><p class="bubble" id="shop-say"></p></div>
-      <div class="shop-meta"><span id="shop-round"></span><span class="bellcount"><i class="bell-ico" id="shop-bell-ico"></i><b id="shop-bells">0</b></span></div>
-      <ul class="shop-list" id="shop-list"></ul>
-      <div class="shop-actions"><button id="shop-reroll" class="ghost">Reroll</button><button id="shop-done" class="primary">Play on</button></div>
-      <div class="shop-owned"><p class="lbl" id="shop-slots"></p><div class="owned" id="shop-owned"></div><p class="shop-tip" id="shop-tip"></p><p class="shop-levels" id="shop-levels"></p></div>
-      <p class="cpu-picks" id="shop-cpu"></p>
+  <section id="levelup" class="screen" hidden aria-labelledby="lvl-title">
+    <div class="lvl-wrap">
+      <p class="lvl-level" id="lvl-level">Level 2</p>
+      <h2 class="lvl-title" id="lvl-title">LEVEL UP!</h2>
+      <p class="lvl-sub">Pick a bonus</p>
+      <div class="lvl-cards" id="lvl-cards"></div>
+      <p class="lvl-cpu" id="lvl-cpu"></p>
     </div>
   </section>
 

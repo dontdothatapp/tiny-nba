@@ -316,6 +316,16 @@ export class Sound {
     this.tone({ freq: 160, to: 80, dur: 0.07, gain: 0.22, delay: 0.03 });
   }
 
+  // A swipe at the ball that hits nothing.
+  whiff() {
+    this.noise({ type: 'bandpass', freq: 1800, to: 600, q: 1.4, dur: 0.12, gain: 0.12 });
+  }
+
+  levelUp() {
+    [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => this.tone({ type: 'triangle', freq: midi(72 + n), dur: 0.16, gain: 0.09, delay: i * 0.045 }));
+    this.tone({ type: 'square', freq: midi(96), dur: 0.3, gain: 0.03, delay: 0.32 });
+  }
+
   block() {
     this.tone({ freq: 160, to: 70, dur: 0.12, gain: 0.4 });
     this.noise({ type: 'lowpass', freq: 900, dur: 0.1, gain: 0.25 });

@@ -9,15 +9,15 @@ const LANDSCAPE = {
   yaw: 1.12,
   pitch: 0.55,
   fov: 30,
-  minHalf: 2.6,
+  minHalf: 3.2,
   rect: { x0: -0.92, x1: 0.92, y0: -0.86, y1: 0.72 },
 };
 const PORTRAIT = {
   yaw: 0.42,
-  pitch: 0.82,
+  pitch: 0.7,
   fov: 38,
-  minHalf: 2.4,
-  rect: { x0: -0.95, x1: 0.95, y0: -0.26, y1: 0.78 },
+  minHalf: 2.6,
+  rect: { x0: -0.95, x1: 0.95, y0: -0.4, y1: 0.78 },
 };
 
 const v = new THREE.Vector3();
@@ -105,6 +105,14 @@ export class CameraRig {
     this.forward = { x: Math.sin(yaw), z: -Math.cos(yaw) };
     this.right = { x: Math.cos(yaw), z: Math.sin(yaw) };
 
+    // On the menu, a wide shot of the whole court as a backdrop.
+    if (this.menu) {
+      this.target.set(0, 0.5, COURT.length / 2);
+      this.pts.length = 0;
+      for (const x of [-COURT.halfW, COURT.halfW]) for (const z of [-1, COURT.length + 1]) this.pts.push(new THREE.Vector3(x, 0, z));
+      this.follow(dt, this.fitDistance(this.target, this.dir, cfg.rect) * 0.82, 1.2);
+      return;
+    }
     // Frame the hoop, the focus points with a little room around each, and a
     // minimum-size box so the camera never zooms in absurdly close.
     let cx = 0;
@@ -118,7 +126,7 @@ export class CameraRig {
     cz = focus.length ? cz / n : 5;
     // Lean the look point towards the hoop so both stay comfortable.
     cx = clamp(cx * 0.75, -6, 6);
-    cz = clamp(cz * 0.7 + COURT.hoop.z * 0.3, 1, 10);
+    cz = clamp(cz * 0.7 + COURT.hoop.z * 0.3, 1, 11);
     this.target.set(cx, 1.1, cz);
     this.pts.length = 0;
     const h = cfg.minHalf;
@@ -126,11 +134,15 @@ export class CameraRig {
     for (const p of HOOP_PTS) this.pts.push(p);
     for (const p of focus) {
       for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) this.pts.push(new THREE.Vector3(p.x + dx, p.y, p.z + dz));
-      this.pts.push(new THREE.Vector3(p.x, p.y + 2.8, p.z));
+      this.pts.push(new THREE.Vector3(p.x, p.y + 2.5, p.z));
     }
 
-    const want = this.fitDistance(this.target, this.dir, cfg.rect) * (1 - this.punchAmt * 0.18);
-    const k = this.snap ? 1 : damp(this.menu ? 1.2 : 3, dt);
+    this.follow(dt, this.fitDistance(this.target, this.dir, cfg.rect) * (1 - this.punchAmt * 0.18), 3);
+  }
+
+  // Ease towards the framing, then apply the zoom punch and shake.
+  follow(dt, want, rate) {
+    const k = this.snap ? 1 : damp(rate, dt);
     this.snap = false;
     this.dist += (want - this.dist) * k;
     this.look.lerp(this.target, k);

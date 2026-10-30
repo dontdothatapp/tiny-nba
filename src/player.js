@@ -79,6 +79,9 @@ export class Player {
     this.runPhase = Math.random() * 6;
     this.dribblePhase = 0;
     this.dribbleSide = 1;
+    this.ballSide = 1; // where the ball actually is, easing towards dribbleSide
+    this.guarded = false; // a defender is close: tuck the ball away (set by the game)
+    this.tuck = 0;
     this.spin = 0;
     this.pendingJump = -1;
     this.mark = null;
@@ -169,7 +172,7 @@ export class Player {
 
     // Floor ring and a bobbing marker over the head mark the player you control.
     this.ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.5, 0.66, 8),
+      new THREE.RingGeometry(0.42, 0.56, 8),
       new THREE.MeshBasicMaterial({ color: colors.ring, transparent: true, opacity: 0.95, depthWrite: false }),
     );
     this.ring.rotation.x = -Math.PI / 2;
@@ -223,7 +226,7 @@ export class Player {
   // World position of the ball while this player holds it.
   ballAnchor(out, dt) {
     const f = this.forward();
-    const r = { x: f.z, z: -f.x }; // player's right-hand side
+    const r = { x: f.z, z: -f.x }; // the model's +x side
     const a = this.action;
     if (a && (a.type === 'shot' || a.type === 'dunk')) {
       // Held up over the head, "item get" style.
@@ -233,26 +236,33 @@ export class Player {
       return false;
     }
     if (a && a.type === 'hold') {
-      out.set(this.pos.x + f.x * 0.5, this.y + HEIGHTS.chest, this.pos.z + f.z * 0.5);
+      out.set(this.pos.x + f.x * 0.45, this.y + HEIGHTS.chest, this.pos.z + f.z * 0.45);
       return false;
     }
     const sp = Math.hypot(this.vel.x, this.vel.z);
     const prev = this.dribblePhase;
     this.dribblePhase += dt * (6.2 + sp * 0.9);
-    let side = this.dribbleSide;
     let height = HEIGHTS.dribble;
     if (a && a.type === 'juke') {
       // Crossover: ball swaps hands low and quick.
       const k = clamp(a.t / a.dur, 0, 1);
-      side = -this.dribbleSide + 2 * this.dribbleSide * k;
+      this.ballSide = -this.dribbleSide + 2 * this.dribbleSide * k;
       height = 0.5;
+    } else {
+      // Switching hands to shield the ball takes a moment, and the ball
+      // crosses in front on the way: that's the moment to steal it.
+      this.ballSide += (this.dribbleSide - this.ballSide) * damp(9, dt);
     }
+    // Guarded: the ball is tucked to the side, away from the defender.
+    this.tuck += ((this.guarded ? 1 : 0) - this.tuck) * damp(8, dt);
+    const side = this.ballSide * (0.42 + this.tuck * 0.1);
+    const fwd = 0.32 - this.tuck * 0.34;
     const bounce = Math.abs(Math.sin(this.dribblePhase));
     const bounced = Math.floor(this.dribblePhase / Math.PI) !== Math.floor(prev / Math.PI);
     out.set(
-      this.pos.x + (r.x * side * 0.42 + f.x * 0.32) * BODY,
+      this.pos.x + (r.x * side + f.x * fwd) * BODY,
       0.15 + bounce * height,
-      this.pos.z + (r.z * side * 0.42 + f.z * 0.32) * BODY,
+      this.pos.z + (r.z * side + f.z * fwd) * BODY,
     );
     return bounced;
   }
@@ -284,6 +294,7 @@ export class Player {
       if (a.type === 'shot') control = 0;
       else if (a.type === 'stumble') max *= 0.2;
       else if (a.type === 'reach') max *= 0.45;
+      else if (a.type === 'whiff') max *= 0.3;
       else if (a.type === 'hold') control = 0;
       else if (a.type === 'celebrate') max *= 0.3;
     }
@@ -309,6 +320,11 @@ export class Player {
         const k = Math.max(0, 1 - a.t / a.dur);
         this.vel.x = this.vel.x * (1 - k) + a.dx * 8 * k;
         this.vel.z = this.vel.z * (1 - k) + a.dz * 8 * k;
+      } else if (a && (a.type === 'steal' || a.type === 'whiff') && a.dx !== undefined) {
+        // A quick lunge at the ball.
+        const k = Math.max(0, 1 - a.t / 0.14);
+        this.vel.x = this.vel.x * (1 - k) + a.dx * 4.5 * k;
+        this.vel.z = this.vel.z * (1 - k) + a.dz * 4.5 * k;
       }
       this.pos.x += this.vel.x * dt;
       this.pos.z += this.vel.z * dt;
@@ -401,9 +417,20 @@ export class Player {
       bodyY -= 0.07;
     }
     if (this.hasBall && !a) {
+      // arms[1] (armR) is on the +x side, where a positive ballSide puts the ball.
       const d = -0.5 - Math.abs(Math.sin(this.dribblePhase)) * 0.5;
-      if (this.dribbleSide > 0) armL = d;
-      else armR = d;
+      if (this.ballSide > 0) armR = d;
+      else armL = d;
+      // The free arm goes out to hold the defender off.
+      if (this.tuck > 0.3) {
+        if (this.ballSide > 0) {
+          armL = -1.2;
+          armLz = -1.1 * this.tuck;
+        } else {
+          armR = -1.2;
+          armRz = 1.1 * this.tuck;
+        }
+      }
     }
     if (a) {
       const p = a.dur ? clamp(a.t / a.dur, 0, 1) : 0;
@@ -438,6 +465,16 @@ export class Player {
           armR = armL = a.type === 'steal' ? -1.7 : -1.2;
           lean = 0.45;
           break;
+        case 'whiff': {
+          // Swiped at nothing: overreach, then wobble back.
+          const w = Math.sin(p * Math.PI);
+          armR = -1.7 + p * 1.2;
+          armL = -0.4;
+          armLz = -0.9 * w;
+          lean = 0.55 * (1 - p);
+          tilt = Math.sin(t * 22) * 0.18 * w;
+          break;
+        }
         case 'stumble': {
           // Ankles broken: down on the bum, legs in the air, then back up.
           const down = p < 0.6 ? Math.min(1, p / 0.18) : 1 - (p - 0.6) / 0.4;

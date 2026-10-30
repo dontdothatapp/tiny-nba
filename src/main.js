@@ -8,7 +8,7 @@ import { CameraRig } from './camera.js';
 import { FX } from './fx.js';
 import { SlotMachine } from './slots.js';
 import { iconURL } from './icons.js';
-import { Shop } from './shop.js';
+import { LevelUp } from './levelup.js';
 import { DIFFICULTY, MODES, HEIGHTS } from './config.js';
 
 const $ = (s) => document.querySelector(s);
@@ -60,18 +60,17 @@ async function boot() {
   const fx = new FX(scene);
   const slot = new SlotMachine($('#app'), audio);
   const game = new Game({ scene, court, ui, audio, rig, fx, slot });
-  const shop = new Shop(audio);
-  $('#shop-bell-ico').style.backgroundImage = `url(${iconURL('bell')})`;
-  // Timeouts: the game pauses itself and hands over to the shop.
-  game.onShop = (kind, cpuPicks, done) => {
-    show('shop');
-    shop.open({
-      game,
-      kind,
+  const levelUp = new LevelUp(audio);
+  // A level-up pauses the game for a pick at the next dead ball.
+  game.onLevelUp = ({ level, offers, cpuPicks, done }) => {
+    show('levelup');
+    levelUp.open({
+      level,
+      offers,
       cpuPicks,
-      onClose: () => {
+      onPick: (offer) => {
         show('play');
-        done();
+        done(offer);
       },
     });
   };
@@ -152,8 +151,8 @@ async function boot() {
     $('#menu').hidden = name !== 'menu';
     $('#pause').hidden = name !== 'pause';
     $('#over').hidden = name !== 'over';
-    if (name !== 'shop') $('#shop').hidden = true;
-    $('#hud').hidden = !(name === 'play' || name === 'pause' || name === 'over' || name === 'shop');
+    $('#levelup').hidden = name !== 'levelup';
+    $('#hud').hidden = !(name === 'play' || name === 'pause' || name === 'over' || name === 'levelup');
     $('#controls').hidden = name !== 'play';
     input.enabled = name === 'play';
     rig.menu = name === 'menu';
@@ -174,7 +173,6 @@ async function boot() {
     game.paused = false;
     show('play');
     audio.whistle();
-    // May open the starter-charm pick, which takes over the screen.
     game.start({ mode: settings.mode, difficulty: settings.difficulty, target: settings.target, demo: false });
   }
 
@@ -261,7 +259,8 @@ async function boot() {
         const sh = game.slotShooter;
         const head = ui.project({ x: sh.pos.x, y: sh.y + HEIGHTS.head, z: sh.pos.z }, camera);
         const foot = ui.project({ x: sh.pos.x, y: 0, z: sh.pos.z }, camera);
-        slot.update(dt, { x: head.x, headY: head.y, footY: foot.y }, window.innerWidth, window.innerHeight, rig.portrait);
+        const avoid = input.touchMode ? $('#buttons').getBoundingClientRect() : null;
+        slot.update(dt, { x: head.x, headY: head.y, footY: foot.y }, window.innerWidth, window.innerHeight, rig.portrait, avoid);
       }
     }
     const simDt = dt * ts;

@@ -1,12 +1,14 @@
-// All distances are metres. The court is a FIBA 3x3 half court: baseline at
-// z = 0, the hoop near it, half-court line at z = 11. The ball and rim are
-// scaled up a little so they read on a phone screen.
+// All distances are metres. The court is a full-size FIBA court (28 x 15),
+// but the game is played on one half: our baseline is z = 0 with the hoop
+// near it, the half-court line is z = 14 and the far hoop is only scenery.
+// The ball and rim are scaled up a little so they read on a phone screen.
 
 export const G = 13; // gravity, a bit stronger than real life for snappier arcs
 
 export const COURT = {
   halfW: 7.5,
-  depth: 11,
+  depth: 14, // our half, baseline to the half-court line
+  length: 28, // the whole court
   hoop: { x: 0, y: 3.05, z: 1.575 },
   rimR: 0.27,
   rimTube: 0.03,
@@ -23,24 +25,24 @@ COURT.arcCornerZ = COURT.hoop.z + Math.sqrt(COURT.arcR ** 2 - COURT.cornerX ** 2
 export const BALL_R = 0.15;
 
 // Blocky animals are drawn about 2.06 m tall and scaled by BODY.
-export const BODY = 1.12;
+export const BODY = 0.94;
 export const HEIGHTS = {
-  release: 2.55, // ball held over the head for a jump shot
-  slam: 2.62, // ball in hand at the top of a dunk
-  handsUp: 2.45, // highest point of a player reaching up
-  chest: 1.12,
-  dribble: 0.85,
-  head: 2.75, // popups float about here
+  release: 2.28 * BODY, // ball held over the head for a jump shot
+  slam: 2.34 * BODY, // ball in hand at the top of a dunk
+  handsUp: 2.19 * BODY, // highest point of a player reaching up
+  chest: 1.0 * BODY,
+  dribble: 0.8 * BODY,
+  head: 2.46 * BODY, // popups float about here
 };
 
 export const PLAYER = {
-  radius: 0.4,
-  speed: 5.6,
-  ballSpeed: 5.4,
+  radius: 0.34,
+  speed: 5.8,
+  ballSpeed: 5.5,
   accel: 32,
   shotJumpV: 4.9,
-  blockJumpV: 5.2,
-  reach: 2.4, // standing grab height
+  blockJumpV: 5.6,
+  reach: 2.15, // standing grab height
   dunkRange: 2.5,
 };
 
@@ -75,21 +77,47 @@ export const SLOT = {
   jinxRange: 2.3, // a defender this close to a CPU shooter gets the jinx reel
 };
 
+// Defence. A steal works when the ball is on your side of the dribbler (the
+// ring under them turns green); a block works when you're in the air next to
+// the ball as it goes up.
+export const DEFENSE = {
+  stealRange: 1.6, // how close to the dribbler a steal can reach
+  stealReach: 1.25, // how close the ball itself has to be
+  stealMargin: 0.22, // ...and how much nearer to you than the dribbler's body
+  stealGood: 0.88, // success chance with the ball on your side
+  stealBad: 0.06, // ...and with the ball shielded
+  stealCool: 0.75, // seconds before you can swipe again
+  whiffSlow: 0.45, // seconds you're off balance after a miss
+  blockRange: 1.15, // horizontal reach of a block
+  blockHeight: 0.6, // how far below the ball your hands may be
+  blockAlert: 3.2, // CPU shots and dunks this close flash BLOCK
+};
+
+// Levels: bells fill your level bar, and each full bar lets you pick a
+// bonus. You hold at most MAX_BONUSES; after that a level-up powers one up.
+export const LEVELS = {
+  first: 5, // bells for the first level-up
+  step: 3, // each level after that needs this many more
+  maxBonuses: 3,
+  maxBonusLevel: 2,
+};
+export const bellsForLevel = (lv) => LEVELS.first + LEVELS.step * (lv - 1);
+
 export const DIFFICULTY = {
   rookie: {
     label: 'Rookie',
     reelSpeed: 0.8, // your reels spin this much slower/faster
     slip: 2, // how many cells your reel may slide to land a match
     aiReel: 0.4, // chance a CPU reel lands where it wants
-    cpuFruit: 0.15, // chance the CPU also buys fruit at a timeout
+    shieldLag: 0.4, // how long a CPU dribbler takes to move the ball away from you
     jinxLoad: 1, // extra copies of its symbol the CPU sneaks onto a jinx reel
     aiSlip: 0.15, // chance the CPU nudges your jinx reel back into a match
     aiSpeed: 0.82, // movement speed multiplier
     lag: 0.32, // defender reaction lag (s)
     gap: 1.45, // on-ball defending distance
     contest: 0.35, // chance to jump at a shot
-    stealRate: 0.08, // steal attempts per second when close
-    stealSkill: 0.2,
+    stealRate: 0.6, // steal attempts per second while your ball is on their side
+    stealSkill: 0.2, // chance to pick off a pass
     shotBar: 0.5, // expected points a shot must be worth before the CPU takes it
     jukeRate: 0.15,
     ankleResist: 0.3, // chance a CPU defender ignores a juke
@@ -99,14 +127,14 @@ export const DIFFICULTY = {
     reelSpeed: 1,
     slip: 1,
     aiReel: 0.48,
-    cpuFruit: 0.35,
+    shieldLag: 0.24,
     jinxLoad: 1,
     aiSlip: 0.45,
     aiSpeed: 0.9,
     lag: 0.22,
     gap: 1.2,
     contest: 0.6,
-    stealRate: 0.14,
+    stealRate: 1.0,
     stealSkill: 0.26,
     shotBar: 0.58,
     jukeRate: 0.3,
@@ -117,14 +145,14 @@ export const DIFFICULTY = {
     reelSpeed: 1.18,
     slip: 1,
     aiReel: 0.58,
-    cpuFruit: 0.6,
+    shieldLag: 0.15,
     jinxLoad: 2,
     aiSlip: 0.65,
     aiSpeed: 0.97,
     lag: 0.14,
     gap: 1.0,
     contest: 0.82,
-    stealRate: 0.2,
+    stealRate: 1.5,
     stealSkill: 0.32,
     shotBar: 0.66,
     jukeRate: 0.45,
@@ -141,8 +169,8 @@ export const PALETTE = {
 
 // Where players may stand: a little past the lines so a loose ball is always
 // reachable. The ball's invisible walls sit just outside this.
-export const BOUNDS = { x: 8.1, z0: -0.6, z1: 11.8 };
-export const BALL_WALLS = { x: 8.3, z0: -0.8, z1: 12.0 };
+export const BOUNDS = { x: 8.1, z0: -0.6, z1: 14.6 };
+export const BALL_WALLS = { x: 8.3, z0: -0.8, z1: 14.8 };
 
 // Floor spots used by off-ball players. Perimeter spots sit beyond the arc.
 export const SPOTS = [
@@ -150,9 +178,9 @@ export const SPOTS = [
   { x: 5.6, z: 6.1 },
   { x: -6.95, z: 1.5 },
   { x: 6.95, z: 1.5 },
-  { x: 0, z: 9.0 },
-  { x: -3.6, z: 8.3 },
-  { x: 3.6, z: 8.3 },
+  { x: 0, z: 9.4 },
+  { x: -3.8, z: 8.7 },
+  { x: 3.8, z: 8.7 },
   { x: -2.8, z: 3.2 },
   { x: 2.8, z: 3.2 },
   { x: -1.3, z: 2.0 },
