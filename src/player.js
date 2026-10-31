@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { PLAYER, COURT, BOUNDS, BODY, HEIGHTS, MODS, G, clamp, damp } from './config.js';
-import { HEAD, SPECIES, SPECIES_NAMES, faceTexture, eyeTexture, muzzleTexture, earTexture, furTexture, partColor, shade, soften } from './animals.js';
+import { PLAYER, PROFILE, COURT, BOUNDS, BODY, HEIGHTS, MODS, G, clamp, damp } from './config.js';
+import { HEAD, SPECIES, SPECIES_NAMES, rating, faceTexture, eyeTexture, muzzleTexture, earTexture, furTexture, partColor, shade, soften } from './animals.js';
 import { mergeParts, paintTexture, softBox, UNIT_BOX } from './voxel.js';
 
 const SOLE = '#ebe0d2';
@@ -425,7 +425,9 @@ function mergeJoints(joints) {
 }
 
 export class Player {
-  constructor({ team, slot, number, colors, seed }) {
+  // The animal and its fur (a colour from its `furs`) come from the seed,
+  // unless `species` and `fur` say which.
+  constructor({ team, slot, number, colors, seed = 0, species, fur }) {
     this.team = team;
     this.slot = slot;
     this.number = number;
@@ -466,17 +468,17 @@ export class Player {
     this.earK = 0;
     this.headYaw = 0;
     this.lean = 0;
-    this.build(colors, seed);
+    this.build(colors, seed, species, fur);
   }
 
   get airborne() {
     return this.y > 1e-4 || this.vy > 0;
   }
 
-  build(colors, seed) {
-    const species = SPECIES_NAMES[seed % SPECIES_NAMES.length];
+  build(colors, seed, species, fur) {
+    if (!SPECIES_NAMES.includes(species)) species = SPECIES_NAMES[seed % SPECIES_NAMES.length];
     const def = SPECIES[species];
-    const fur = def.furs[(seed * 7 + 3) % def.furs.length];
+    if (!def.furs.includes(fur)) fur = def.furs[(seed * 7 + 3) % def.furs.length];
     this.species = species;
     this.fur = fur;
     // What this player makes for itself, freed by dispose(). Everything else
@@ -758,7 +760,7 @@ export class Player {
       return;
     }
 
-    let max = (this.hasBall ? PLAYER.ballSpeed : PLAYER.speed) * this.speedMult;
+    let max = (this.hasBall ? PLAYER.ballSpeed * rating(this, 'dribble', PROFILE.dribble.ballSpeed) : PLAYER.speed) * this.speedMult;
     let control = 1;
     if (a) {
       if (a.type === 'shot') control = 0;

@@ -165,6 +165,30 @@ export const SPECIES = {
 
 export const SPECIES_NAMES = Object.keys(SPECIES);
 
+// What each animal is good at: Sniper, Dribble and Defend, 1 to 5 pips.
+// Every animal has 9 in all, so none is simply the best. What a pip does
+// is PROFILE in config.js.
+export const PROFILES = {
+  cat: { sniper: 3, dribble: 4, defend: 2 },
+  bear: { sniper: 2, dribble: 2, defend: 5 },
+  rabbit: { sniper: 2, dribble: 5, defend: 2 },
+  frog: { sniper: 3, dribble: 2, defend: 4 },
+  duck: { sniper: 5, dribble: 2, defend: 2 },
+  pig: { sniper: 4, dribble: 2, defend: 3 },
+  dog: { sniper: 3, dribble: 3, defend: 3 },
+};
+export const SCORES = [
+  { key: 'sniper', label: 'Sniper', what: 'Jump shots: a lower NEED, slower reels' },
+  { key: 'dribble', label: 'Dribble', what: 'Jukes, keeping the ball, speed with it' },
+  { key: 'defend', label: 'Defend', what: 'Steals, blocks and jinxes' },
+];
+
+// One of a player's scores as a multiplier: 1 at 3 pips, moved by `spread`
+// for every pip above or below.
+export function rating(p, score, spread) {
+  return 1 + ((PROFILES[p.species]?.[score] ?? 3) - 3) * spread;
+}
+
 export function shade(hex, k) {
   const n = parseInt(hex.slice(1), 16);
   const f = (c) => Math.max(0, Math.min(255, Math.round(k >= 0 ? c + (255 - c) * k : c * (1 + k))));

@@ -126,6 +126,25 @@ export const LEVELS = {
 };
 export const bellsForLevel = (lv) => LEVELS.first + LEVELS.step * (lv - 1);
 
+// Momentum: good plays on defence or with the ball give the team stacks that
+// make its next jump shot easier. A new play restarts the clock; the next jump
+// shot spends them all, and they're gone when the other team scores.
+export const MOMENTUM = {
+  max: 3,
+  last: 15, // seconds of game time after the last play that earned some
+  block: 2, // stacks per play
+  pickoff: 2,
+  steal: 1,
+  jinx: 1,
+  ankles: 1,
+  // By stack count: the NEED is multiplied by this, and the shot gets this
+  // ×mult. Hands score in steps, so on an open 1-pointer (NEED 100) at Pro, a
+  // shot that goes in 47% of the time goes in 66% with 1 stack, 74% with 2
+  // and 76% with 3.
+  need: [1, 0.9, 0.8, 0.7],
+  xmult: [1, 1.2, 1.3, 1.4],
+};
+
 export const DIFFICULTY = {
   rookie: {
     label: 'Rookie',
@@ -180,6 +199,34 @@ export const DIFFICULTY = {
     shotBar: 0.66,
     jukeRate: 0.45,
     ankleResist: 0.68,
+  },
+};
+
+// Each player's Sniper, Dribble and Defend (PROFILES in animals.js), for
+// CPU players too. 3 pips plays like a player with no scores; each pip above
+// or below moves a number by this much (0.05 = 5%; minus means it goes down
+// as the score goes up), so 5 pips is about 10% better and 2 pips about 5%
+// worse.
+export const PROFILE = {
+  sniper: {
+    need: -0.05, // the NEED of their jump shots
+    reelSpeed: -0.05, // how fast your reels spin
+    aiReel: 0.06, // chance a CPU reel lands where it wants
+  },
+  dribble: {
+    jukeCool: -0.06, // seconds between jukes
+    ankles: 0.06, // chance a juke drops a defender
+    shielded: -0.06, // chance a shielded ball still gets stolen from them
+    shieldLag: -0.06, // how long they take to move the ball away from a defender
+    ballSpeed: 0.04, // running speed with the ball
+  },
+  defend: {
+    stealReach: 0.05, // how far a steal reaches
+    stealGood: 0.05, // steal success with the ball on your side
+    blockRange: 0.06, // horizontal reach of a block
+    jinxRange: 0.06, // how far away you can jinx a shot
+    jinxBlock: 0.06, // chance a won jinx is a block
+    contest: 0.06, // chance a CPU defender jumps at a shot
   },
 };
 

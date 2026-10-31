@@ -28,9 +28,9 @@
     <span aria-hidden="true"></span>
     <div class="hud-center">
       <div class="bug">
-        <div class="side s0"><i class="chip"></i><span class="nm" id="name0">YOU</span><b class="sc" id="score0">0</b><i class="poss" id="poss0"></i><i class="heat" title="Heat: fill it to catch fire"><b></b></i></div>
+        <div class="side s0"><i class="chip"></i><span class="nm" id="name0">YOU</span><b class="sc" id="score0">0</b><i class="poss" id="poss0"></i><i class="heat" title="Heat: fill it to catch fire"><b></b></i><i class="mo" title="Momentum: good plays make your next shot easier"><b></b><b></b><b></b></i></div>
         <div class="mid" title="Shot clock"><span class="clock" id="clock">12</span></div>
-        <div class="side s1"><i class="poss" id="poss1"></i><b class="sc" id="score1">0</b><span class="nm" id="name1">CPU</span><i class="chip"></i><i class="heat"><b></b></i></div>
+        <div class="side s1"><i class="poss" id="poss1"></i><b class="sc" id="score1">0</b><span class="nm" id="name1">CPU</span><i class="chip"></i><i class="heat"><b></b></i><i class="mo"><b></b><b></b><b></b></i></div>
       </div>
       <div class="sub"><span id="target">FIRST TO 11</span><span id="clear-tag" hidden>Take it back</span><span id="event-tag" hidden></span></div>
     </div>
@@ -75,16 +75,21 @@
             <button id="target-7" data-v="7">7</button><button id="target-11" data-v="11">11</button><button id="target-21" data-v="21">21</button>
           </div>
         </div>
+        <div class="opt">
+          <span class="lbl" id="lbl-team">Team</span>
+          <div class="team" id="opt-team" role="group" aria-labelledby="lbl-team"></div>
+        </div>
         <button id="btn-play" class="primary">Play</button>
         <details class="how" id="how">
           <summary>How to play</summary>
           <dl>
             <dt>Move</dt><dd><span class="k">WASD or arrow keys</span><span class="t">Left thumb, anywhere</span><span class="g">Left stick or d-pad</span></dd>
             <dt>Shoot</dt><dd><span class="k"><kbd>Space</kbd> spins three reels; press again to stop each one</span><span class="t">SHOOT spins three reels; tap to stop each one</span><span class="g"><kbd>A</kbd> spins three reels; press again to stop each one</span></dd>
-            <dt>Score</dt><dd>Your reels make a hand: a pair, a triple or a high roll. <span class="sym" data-sym="ball"></span> adds chips, <span class="sym" data-sym="star"></span> adds mult, <span class="sym" data-sym="bell"></span> pays bells, <span class="sym" data-sym="bomb"></span> halves mult. Chips × mult has to beat the shot's NEED.</dd>
-            <dt>Level up</dt><dd>Bells fill your level bar: baskets, steals, blocks and <span class="sym" data-sym="bell"></span> on the reels all pay. Each level, pick a bonus. Hold up to three; pick one again to power it up.</dd>
+            <dt>Score</dt><dd>Your reels make a hand: a pair, a triple or a high roll. <span class="sym" data-sym="ball"></span> adds chips, <span class="sym" data-sym="star"></span> adds mult, <span class="sym" data-sym="bell"></span> pays a bell, <span class="sym" data-sym="bomb"></span> halves mult. The tag on each symbol says how much: <b class="chips">blue</b> is chips, <b class="mult">red</b> is mult. Chips × mult has to beat the shot's NEED, and the count under the reels adds up the reels you've stopped so far.</dd>
+            <dt>Level up</dt><dd>Bells fill your level bar: baskets, steals, blocks and <span class="sym" data-sym="bell"></span> on the reels all pay. Each level, pick a bonus. Hold up to three; pick one again to power it up. Each card says what it helps with and how much more often a typical shot goes in. Pause to see the bonuses you hold.</dd>
             <dt>Steal</dt><dd>Get close to the dribbler. When the ring under them turns <b class="green">green</b>, the ball is on your side: steal! Amber means it's shielded, and a miss leaves you off balance.</dd>
             <dt>Defend shots</dt><dd>Right on a CPU shooter, you get to stop their last reel: make it a dud (that's a jinx). Win it up close and it can be a block. When <span class="k"><kbd>Space</kbd></span><span class="t">the button</span><span class="g"><kbd>A</kbd></span> flashes BLOCK, jump as they go up.</dd>
+            <dt>Momentum</dt><dd>Blocks and pick-offs give your team 2 momentum; steals, jinxes and ankle-breaking jukes give 1 (up to 3). Each one lowers the NEED of your next jump shot and adds mult. The pips by your heat bar show it: it fades 15 seconds after your last good play, and it's gone when the CPU scores.</dd>
             <dt>Rebound</dt><dd>A loose ball shows a ring where it's coming down. Step into it to grab the ball: the ring turns green once it's low enough.</dd>
             <dt>Dunk</dt><dd><span class="k">Near the rim, tap <kbd>Space</kbd>. No reels, but it can be blocked</span><span class="t">Near the rim, tap DUNK. No reels, but it can be blocked</span><span class="g">Near the rim, tap <kbd>A</kbd>. No reels, but it can be blocked</span></dd>
             <dt>Moves</dt><dd><span class="k"><kbd>Shift</kbd> juke with the ball, steal next to a dribbler, dash anywhere else · <kbd>E</kbd> pass (3 on 3)</span><span class="t">JUKE with the ball, STEAL next to a dribbler, DASH anywhere else · PASS (3 on 3)</span><span class="g"><kbd>X</kbd> juke with the ball, steal next to a dribbler, dash anywhere else · <kbd>B</kbd> pass (3 on 3)</span></dd>
@@ -96,6 +101,15 @@
         <button class="sound-toggle chipbtn" aria-pressed="true"><span>Sound on</span></button>
         <button class="music-toggle chipbtn" aria-pressed="true"><span>Music on</span></button>
       </div>
+    </div>
+    <div class="card picker" id="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title" hidden>
+      <div class="picker-head">
+        <h2 id="picker-title">Your player</h2>
+        <button class="chipbtn" id="picker-close">Back</button>
+      </div>
+      <p class="picker-sub" id="picker-sub"></p>
+      <ul class="picker-key" id="picker-key"></ul>
+      <div class="picker-grid" id="picker-grid"></div>
     </div>
   </section>
 
@@ -119,6 +133,7 @@
         <button class="music-toggle ghost" aria-pressed="true"><span>Music on</span></button>
       </div>
       <button id="btn-quit" class="ghost">Quit to menu</button>
+      <div class="held" id="pause-bonuses"></div>
     </div>
   </section>
 

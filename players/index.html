@@ -114,6 +114,16 @@
   .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; }
   h3 { font: 600 17px var(--font-body); margin: 0; }
   .hex { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-soft); }
+  .scores { display: grid; gap: 3px; padding: 0 2px; font-size: 13px; }
+  .score { display: flex; align-items: center; gap: 8px; }
+  .score > span:first-child { width: 54px; font-weight: 600; }
+  .score b { font-weight: 600; color: var(--ink-soft); }
+  .pips { display: flex; gap: 3px; }
+  .pips i { width: 11px; height: 11px; border: 1.5px solid var(--wood-dark); border-radius: 3px; background: #fff; }
+  .pips i.on { background: var(--c); }
+  .s-sniper { --c: #ff8a3d; }
+  .s-dribble { --c: #b393e6; }
+  .s-defend { --c: var(--leaf); }
   .furs { display: flex; gap: 8px; padding: 0 2px; }
   .fur { width: 28px; height: 28px; border-radius: 8px; border: 2px solid var(--wood); padding: 0; cursor: pointer; }
   .fur[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 2px var(--sun); }
@@ -163,7 +173,7 @@
 <header class="wrap">
   <nav class="links"><a href="../">← Back to the game</a><a href="../sounds/">Sounds</a></nav>
   <h1>PLAYERS</h1>
-  <p class="lede">Every animal a player can be, built by the game's own code. Drag one to turn it (double-click to reset), pick a fur, and try the poses and faces. Write a note on any you want changed, then copy the notes.</p>
+  <p class="lede">Every animal a player can be, built by the game's own code. Drag one to turn it (double-click to reset), pick a fur, and try the poses and faces. Under each name are its Sniper, Dribble and Defend scores, 1 to 5 pips (9 in all), as the menu's picker shows them. Write a note on any you want changed, then copy the notes.</p>
   <div class="controls">
     <div class="row"><span class="lbl">Team</span><div class="chips" id="teams" role="group" aria-label="Team"></div></div>
     <div class="row"><span class="lbl">Pose</span><div class="chips" id="poses" role="group" aria-label="Pose"></div></div>
@@ -194,7 +204,7 @@
   import * as THREE from 'three';
   import { Player } from '../src/player.js';
   import { Ball } from '../src/ball.js';
-  import { SPECIES, SPECIES_NAMES } from '../src/animals.js';
+  import { SPECIES, SPECIES_NAMES, PROFILES, SCORES } from '../src/animals.js';
   import { PALETTE, PLAYER, DEFENSE } from '../src/config.js';
   import { BLOCK } from '../src/voxel.js';
   import { addLights, setupRenderer } from '../src/lighting.js';
@@ -250,18 +260,10 @@
   };
   const pose = () => POSES.find((p) => p.id === state.pose);
 
-  // A Player picks its animal and fur from its seed (see Player.build), so
-  // find a seed that gives the pair we want.
-  function seedFor(si, fi) {
-    const n = SPECIES[SPECIES_NAMES[si]].furs.length;
-    for (let s = si; s < 10000; s += SPECIES_NAMES.length) if ((s * 7 + 3) % n === fi) return s;
-    return si;
-  }
-
   function makePlayer(si, x) {
     const name = SPECIES_NAMES[si];
     const team = state.team;
-    const p = new Player({ team, slot: si, number: NUMBERS[team][si % 3], colors: PALETTE.teams[team], seed: seedFor(si, state.furs[name]) });
+    const p = new Player({ team, slot: si, number: NUMBERS[team][si % 3], colors: PALETTE.teams[team], species: name, fur: SPECIES[name].furs[state.furs[name]] });
     p.pos.set(x, 0, 0);
     showFace(p);
     const ball = new Ball();
@@ -398,9 +400,16 @@
     const furs = SPECIES[name].furs
       .map((c, i) => `<button class="fur" data-fur="${i}" style="background:${c}" aria-pressed="${i === state.furs[name]}" aria-label="Fur ${i + 1} of ${SPECIES[name].furs.length}, ${c}" title="${c}"></button>`)
       .join('');
+    // Its Sniper, Dribble and Defend, as the menu's picker shows them.
+    const scores = SCORES.map(({ key, label }) => {
+      const n = PROFILES[name][key];
+      const pips = [1, 2, 3, 4, 5].map((i) => `<i${i <= n ? ' class="on"' : ''}></i>`).join('');
+      return `<div class="score s-${key}"><span>${label}</span><span class="pips" aria-hidden="true">${pips}</span><b>${n}</b></div>`;
+    }).join('');
     return `<article class="panel card" data-note="${name}">
       <div class="view"><canvas aria-label="${esc(title(name))}"></canvas></div>
       <div class="card-head"><h3>${esc(title(name))}</h3><span class="hex"></span></div>
+      <div class="scores">${scores}</div>
       <div class="furs">${furs}</div>
       <textarea rows="1" placeholder="Notes on the ${esc(name)}…" aria-label="Notes on the ${esc(name)}"></textarea>
     </article>`;

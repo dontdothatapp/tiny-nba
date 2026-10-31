@@ -8,19 +8,33 @@ import { CameraRig } from './camera.js';
 import { FX } from './fx.js';
 import { SlotMachine } from './slots.js';
 import { iconURL } from './icons.js';
-import { LevelUp } from './levelup.js';
+import { LevelUp, heldHTML } from './levelup.js';
 import { DIFFICULTY, MODES, HEIGHTS } from './config.js';
 import { setupRenderer } from './lighting.js';
+import { SPECIES_NAMES } from './animals.js';
+import { TeamPicker, furOf } from './picker.js';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'tiny-hoops-settings';
-const DEFAULTS = { mode: '1v1', difficulty: 'pro', target: 11 };
+// Your team is kept for each mode: the first animal is the one you start with.
+const DEFAULTS = { mode: '1v1', difficulty: 'pro', target: 11, team1v1: ['dog'], team3v3: ['cat', 'duck', 'bear'] };
+const teamKey = (mode) => `team${mode}`;
+
+// A saved team: animals the game knows, none twice, as many as the mode
+// needs (topped up from the defaults).
+function validTeam(list, mode) {
+  const size = MODES[mode].size;
+  const team = (Array.isArray(list) ? list : []).filter((n, i, all) => SPECIES_NAMES.includes(n) && all.indexOf(n) === i).slice(0, size);
+  for (const n of [...DEFAULTS[teamKey(mode)], ...SPECIES_NAMES]) if (team.length < size && !team.includes(n)) team.push(n);
+  return team;
+}
 
 function loadSettings() {
   try {
     const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) || '{}') };
     if (!MODES[s.mode]) s.mode = DEFAULTS.mode;
     if (!DIFFICULTY[s.difficulty]) s.difficulty = DEFAULTS.difficulty;
+    for (const mode in MODES) s[teamKey(mode)] = validTeam(s[teamKey(mode)], mode);
     return s;
   } catch {
     return { ...DEFAULTS };
@@ -62,12 +76,13 @@ async function boot() {
   const game = new Game({ scene, court, ui, audio, rig, fx, slot });
   const levelUp = new LevelUp(audio);
   // A level-up pauses the game for a pick at the next dead ball.
-  game.onLevelUp = ({ level, offers, cpuPicks, done }) => {
+  game.onLevelUp = ({ level, offers, cpuPicks, team, done }) => {
     show('levelup');
     levelUp.open({
       level,
       offers,
       cpuPicks,
+      team,
       onPick: (offer) => {
         show('play');
         done(offer);
@@ -91,6 +106,17 @@ async function boot() {
   window.addEventListener('resize', resize);
   resize();
 
+  // The Team row and its picker (portraits are drawn now, once).
+  const picker = new TeamPicker({
+    renderer,
+    audio,
+    onChange: (team) => {
+      settings[teamKey(settings.mode)] = team;
+      saveSettings(settings);
+    },
+  });
+  picker.show(settings[teamKey(settings.mode)]);
+
   function bindSeg(id, key, parse = (v) => v) {
     const buttons = $(id).querySelectorAll('button');
     const sync = () => buttons.forEach((b) => b.setAttribute('aria-pressed', String(String(settings[key]) === b.dataset.v)));
@@ -101,6 +127,7 @@ async function boot() {
         sync();
         audio.unlock();
         audio.click();
+        if (key === 'mode') picker.show(settings[teamKey(settings.mode)]);
         if (key === 'mode' && screen === 'menu') startDemo();
       }),
     );
@@ -178,6 +205,7 @@ async function boot() {
     if (action === 'back') {
       if (screen === 'pause') togglePause();
       else if (screen === 'over') $('#btn-menu').click();
+      else if (screen === 'menu' && picker.isOpen) picker.close();
       else if (screen === 'menu' && $('#how').open) {
         $('#how').open = false;
         $('#how summary').focus();
@@ -186,9 +214,10 @@ async function boot() {
     }
     const items = [...root.querySelectorAll('button, summary')].filter((el) => el.getClientRects().length && !el.disabled);
     const cur = items.includes(document.activeElement) ? document.activeElement : null;
-    // The first press on a screen just shows where you are.
+    // The first press on a screen just shows where you are. The open picker
+    // starts on the animal that slot has.
     if (!cur) {
-      root.querySelector(FIRST[screen])?.focus();
+      root.querySelector(screen === 'menu' && picker.isOpen ? '.pick-card[aria-pressed="true"]' : FIRST[screen])?.focus();
       return;
     }
     if (action === 'ok') {
@@ -239,18 +268,21 @@ async function boot() {
 
   function startGame() {
     audio.unlock();
+    picker.close(false);
     document.activeElement?.blur?.();
     ui.clearPops();
     game.paused = false;
     show('play');
     audio.whistle();
     audio.call('TIP OFF');
-    game.start({ mode: settings.mode, difficulty: settings.difficulty, target: settings.target, demo: false });
+    const roster = settings[teamKey(settings.mode)].map((species) => ({ species, fur: furOf(species) }));
+    game.start({ mode: settings.mode, difficulty: settings.difficulty, target: settings.target, demo: false, roster });
   }
 
   function togglePause() {
     if (screen === 'play') {
       game.paused = true;
+      $('#pause-bonuses').innerHTML = heldHTML(game.teams[game.humanTeam]?.charms);
       show('pause');
     } else if (screen === 'pause') {
       game.paused = false;
@@ -284,6 +316,7 @@ async function boot() {
       ['Jinxes', s0.jinxes, s1.jinxes],
       ['Blocks', s0.blocks, s1.blocks],
       ['Steals', s0.steals, s1.steals],
+      ['Ankle-breakers', s0.ankles, s1.ankles],
     ];
     $('#stats-body').innerHTML = rows.map((r) => `<tr><th scope="row">${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
     setTimeout(() => {

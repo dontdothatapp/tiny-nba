@@ -1,9 +1,24 @@
 import { SLOT, clamp } from './config.js';
 import { iconURL } from './icons.js';
+import { symbolValue, wantedNext } from './scoring.js';
 
 export { iconURL };
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+// The small value tag on a reel symbol, with the shooter's bonuses in: chips
+// blue and mult red like the count under the reels, a bell's +1 for the
+// level bar gold, and WILD on the wilds.
+function tagHTML(sym, charms) {
+  const v = symbolValue(sym, charms);
+  let parts = '';
+  if (v.chips) parts += `<b class="c">+${fmt(v.chips)}</b>`;
+  if (v.mult) parts += `<b class="m">+${fmt(v.mult)}</b>`;
+  if (v.xmult !== 1) parts += `<b class="m">×${v.xmult === 0.5 ? '½' : fmt(v.xmult)}</b>`;
+  if (sym === 'bell') parts += '<b class="l">+1</b>';
+  const wild = sym === 'flame' || sym === 'leaf' ? '<i class="wild">WILD</i>' : '';
+  return `<span class="vt">${wild}${parts}</span>`;
+}
 
 // The slot machine over the shooter's head. Phase 1: three reels, stopped one
 // by one. Phase 2: the shot's maths counted up step by step, Balatro style.
@@ -44,7 +59,8 @@ export class SlotMachine {
   }
 
   // opts: { mode: 'shoot' | 'jinx', title, need, hint, strips, speeds, slip,
-  //   preset: [sym|null x3] (reels the CPU stops), aiSlip,
+  //   preset: [sym|null x3] (reels the CPU stops), aiSlip, charms (the
+  //   shooter's bonuses, for the value tags),
   //   score(syms) -> result from scoreShot, onCharm(charm, step), onDone(syms, result) }
   open(opts) {
     this.opts = opts;
@@ -55,14 +71,18 @@ export class SlotMachine {
     this.doneT = -1;
     this.activeT = 0;
     this.t = 0;
+    const tags = {};
     this.reels = opts.strips.map((strip, i) => {
       const el = this.reelEls[i];
       const stripEl = el.querySelector('.strip');
       stripEl.innerHTML = '';
       for (let k = 0; k < strip.length * 3; k++) {
+        const sym = strip[k % strip.length];
         const cell = document.createElement('div');
         cell.className = 'cell';
-        cell.style.backgroundImage = `url(${iconURL(strip[k % strip.length])})`;
+        cell.style.backgroundImage = `url(${iconURL(sym)})`;
+        if (!tags[sym]) tags[sym] = tagHTML(sym, opts.charms);
+        cell.innerHTML = tags[sym];
         stripEl.appendChild(cell);
       }
       el.className = 'reel';
@@ -80,12 +100,14 @@ export class SlotMachine {
       };
     });
     this.titleEl.textContent = opts.title;
-    this.needEl.textContent = opts.need;
+    // Momentum lowers the NEED: show the old one struck out (numbers only).
+    this.needEl.innerHTML = opts.needFrom > opts.need ? `<s>${opts.needFrom}</s> ${opts.need}` : opts.need;
     this.hintEl.textContent = opts.hint;
     this.handEl.textContent = '';
     this.handEl.className = 'slot-hand';
     this.chips = 0;
     this.mult = 0;
+    this.shownPower = 0;
     this.chipsEl.textContent = '0';
     this.multEl.textContent = '0';
     this.fillEl.style.width = '0%';
@@ -123,10 +145,7 @@ export class SlotMachine {
 
   // What a stopping reel would like to slip onto, for the shooter.
   wanted(i) {
-    const done = this.reels.slice(0, i).map((r) => r.result);
-    const core = done.find((s) => s !== 'flame' && s !== 'leaf' && s !== 'bomb' && s !== 'bell');
-    if (core) return [core, 'flame', 'leaf'];
-    return ['ball', 'star', 'flame', 'leaf'];
+    return wantedNext(this.reels.slice(0, i).map((r) => r.result));
   }
 
   stopReel(reel, { slip = 0, want = null, aiSlipAgainst = null, exact = null } = {}) {
@@ -196,6 +215,29 @@ export class SlotMachine {
     this.mult = mult;
   }
 
+  setPower(power, need) {
+    this.shownPower = power;
+    this.powerEl.textContent = `${power} / ${need}`;
+    this.fillEl.style.width = `${(clamp(power / need, 0, 2) / 2) * 100}%`;
+    this.fillEl.classList.toggle('over', power >= need);
+  }
+
+  // Phase 1: each time a reel lands, count up the reels stopped so far, so
+  // you can see what the next one needs. The bar is striped until the real
+  // count, which recounts chips x mult and slides the bar on from here.
+  preview() {
+    const syms = [];
+    for (const r of this.reels) {
+      if (r.state !== 'done') break;
+      syms.push(r.result);
+    }
+    if (!syms.length || syms.length === this.reels.length) return;
+    const res = this.opts.score(syms);
+    this.setCalc(res.chips, res.mult);
+    this.setPower(res.power, res.need);
+    this.fillEl.classList.add('preview');
+  }
+
   startScoring() {
     const syms = this.reels.map((r) => r.result);
     const result = this.opts.score(syms);
@@ -219,7 +261,8 @@ export class SlotMachine {
       return 0.34;
     }
     if (st.kind === 'final') {
-      s.final = { t: 0, ...st };
+      s.final = { t: 0, from: this.shownPower, ...st };
+      this.fillEl.classList.remove('preview');
       return 0;
     }
     let chips = this.chips + (st.chips || 0);
@@ -250,6 +293,7 @@ export class SlotMachine {
     if (!this.open_) return;
     this.t += dt;
     this.activeT += dt;
+    let landed = false;
     for (const [i, r] of this.reels.entries()) {
       if (r.state === 'spin') {
         r.p -= r.speed * dt;
@@ -270,6 +314,7 @@ export class SlotMachine {
         if (k >= 1) {
           r.p = r.to;
           r.state = 'done';
+          landed = true;
         }
       }
       const pm = ((r.p % r.L) + r.L) % r.L;
@@ -277,6 +322,7 @@ export class SlotMachine {
     }
     const active = this.activeReel();
     if (active && this.activeT > SLOT.autoStop) this.stopReel(active, {});
+    if (landed && !this.seq) this.preview();
     if (!this.seq && this.reels.every((r) => r.state === 'done')) this.startScoring();
 
     const s = this.seq;
@@ -286,10 +332,7 @@ export class SlotMachine {
         const f = s.final;
         f.t += sdt;
         const k = clamp(f.t / 0.45, 0, 1);
-        const shown = Math.round(f.power * k * (2 - k));
-        this.powerEl.textContent = `${shown} / ${f.need}`;
-        this.fillEl.style.width = `${(clamp(shown / f.need, 0, 2) / 2) * 100}%`;
-        this.fillEl.classList.toggle('over', shown >= f.need);
+        this.setPower(Math.round(f.from + (f.power - f.from) * k * (2 - k)), f.need);
         if (k >= 1) this.finish(f);
       } else {
         s.t -= sdt;

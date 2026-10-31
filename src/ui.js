@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER, DEFENSE, distToHoop } from './config.js';
+import { PLAYER, DEFENSE, MOMENTUM, distToHoop } from './config.js';
 import { iconURL } from './icons.js';
 
 const $ = (s) => document.querySelector(s);
@@ -29,6 +29,8 @@ export class UI {
     this.lvText = $('#lvtext');
     this.lastLv = '';
     this.heatEls = [$('.s0 .heat b'), $('.s1 .heat b')];
+    this.moEls = [$('.s0 .mo'), $('.s1 .mo')];
+    this.lastMo = [{ n: 0, key: '' }, { n: 0, key: '' }];
     $('#bells-ico').style.backgroundImage = `url(${iconURL('bell')})`;
     this.pops = [];
     this.bannerTimer = 0;
@@ -113,6 +115,28 @@ export class UI {
     this.heatEls[team].style.width = `${Math.max(0, Math.min(100, v))}%`;
   }
 
+  // Momentum pips by each heat bar: one lit per stack, draining as the time
+  // left runs out, and blinking near the end.
+  updateMomentum(game) {
+    game.teams.forEach((t, i) => {
+      const left = t.momentum ? Math.max(0, Math.min(1, (t.momentumUntil - game.time) / MOMENTUM.last)) : 0;
+      const last = this.lastMo[i];
+      const key = `${t.momentum}|${left.toFixed(2)}`;
+      if (key === last.key) return;
+      const el = this.moEls[i];
+      el.dataset.n = t.momentum;
+      el.style.setProperty('--left', left.toFixed(2));
+      el.classList.toggle('low', left > 0 && left < 0.25);
+      if (t.momentum > last.n) {
+        el.classList.remove('bump');
+        void el.offsetWidth;
+        el.classList.add('bump');
+      }
+      last.n = t.momentum;
+      last.key = key;
+    });
+  }
+
   setEvent(title, left) {
     this.eventTag.hidden = !title;
     if (title) this.eventTag.textContent = `${title} · ${left}`;
@@ -195,6 +219,7 @@ export class UI {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.bannerEl.classList.remove('show');
     }
+    this.updateMomentum(game);
     this.updateButtons(game);
   }
 

@@ -410,6 +410,13 @@ body.pad .seg button:focus {
   color: #c4571d;
 }
 
+/* The NEED before momentum lowered it. */
+.slot-need s {
+  font-size: calc(var(--cell) * 0.24);
+  color: #9a8470;
+  text-decoration-thickness: 2px;
+}
+
 .slot-window {
   position: relative;
   display: flex;
@@ -463,11 +470,59 @@ body.pad .seg button:focus {
 }
 
 .cell {
+  position: relative;
   height: var(--cell);
   background-size: calc(var(--cell) * 0.76) calc(var(--cell) * 0.76);
   background-repeat: no-repeat;
-  background-position: center;
+  /* A little left of centre, so the value tag sits beside the symbol more
+     than on it. */
+  background-position: 30% 50%;
   image-rendering: pixelated;
+}
+
+/* Each symbol's value, small enough to leave the reel clear and big enough
+   to read while it spins: chips blue and mult red like the count under the
+   reels, a bell's +1 gold like the level bar. */
+.cell .vt {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.cell .vt b,
+.cell .wild {
+  padding: 0 3px;
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  font-size: max(10px, calc(var(--cell) * 0.2));
+  line-height: 1.15;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.cell .vt .c {
+  background: #4a8fc4;
+}
+
+.cell .vt .m {
+  background: #e8473b;
+}
+
+.cell .vt .l {
+  background: var(--sun);
+  color: var(--ink);
+}
+
+.cell .wild {
+  background: var(--leaf-dark);
+  font-style: normal;
+  font-size: max(9px, calc(var(--cell) * 0.16));
 }
 
 .slot-line {
@@ -657,6 +712,13 @@ body.pad .seg button:focus {
   background: var(--leaf);
 }
 
+/* The running total while reels are still spinning: striped, so it reads
+   as "so far". */
+.slot-bar .fill.preview {
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 248, 231, 0.45) 0 5px, transparent 5px 10px);
+  transition: width 0.2s ease-out;
+}
+
 .slot-bar .mark {
   position: absolute;
   left: 50%;
@@ -841,6 +903,64 @@ body.pad .seg button:focus {
   transition: width 0.4s ease-out;
 }
 
+/* Momentum: up to three pips at the end of the heat bar, one lit per stack.
+   Lit pips drain as the time left (--left) runs out, and blink near the end. */
+.s0 .heat {
+  right: 30px;
+}
+
+.s1 .heat {
+  left: 30px;
+}
+
+.mo {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  display: flex;
+  gap: 2px;
+  --left: 0;
+}
+
+.s1 .mo {
+  right: auto;
+  left: 6px;
+  flex-direction: row-reverse;
+}
+
+.mo b {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: rgba(255, 248, 231, 0.25);
+}
+
+.mo[data-n="1"] b:nth-child(-n + 1),
+.mo[data-n="2"] b:nth-child(-n + 2),
+.mo[data-n="3"] b {
+  background: linear-gradient(0deg, #7ff3e0 calc(var(--left) * 100%), rgba(255, 248, 231, 0.35) 0);
+  box-shadow: 0 0 5px rgba(127, 243, 224, 0.8);
+}
+
+.mo.low b {
+  animation: mo-blink 0.4s steps(2) infinite;
+}
+
+.mo.bump {
+  animation: calc-pop 0.3s ease-out;
+}
+
+@keyframes mo-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.q-momentum > span {
+  font-size: 20px;
+  color: #7ff3e0;
+}
+
 /* ---------- level up ---------- */
 
 #levelup {
@@ -982,6 +1102,7 @@ body.pad .lvl-card:focus {
 }
 
 .lvl-card .txt {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1003,6 +1124,43 @@ body.pad .lvl-card:focus {
   background: #e0a000;
 }
 
+.lvl-card .tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+/* What a bonus helps with. */
+.lvl-card .kind,
+.held .kind {
+  padding: 0 7px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  background: #fff;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.3;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.k-shooting {
+  color: #d0581c;
+}
+
+.k-reels {
+  color: #7a52c4;
+}
+
+.k-defence {
+  color: #2f74b5;
+}
+
+.k-speed {
+  color: #1f8a7d;
+}
+
 .lvl-card b {
   font-family: var(--font-pixel);
   font-weight: 700;
@@ -1014,6 +1172,74 @@ body.pad .lvl-card:focus {
   font-weight: 500;
   font-size: 15px;
   line-height: 1.3;
+}
+
+/* What it's worth: a shot's chance without and with it, or a note. Pinned
+   to the bottom, so the three cards line up to compare. */
+.lvl-card .odds {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  margin-top: auto;
+  padding: 4px 10px 3px;
+  border: 2px dashed rgba(74, 48, 32, 0.35);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.lvl-card .odds > small {
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.2;
+  opacity: 0.75;
+}
+
+.lvl-card .odds .nw {
+  white-space: nowrap;
+}
+
+.lvl-card .odds.note {
+  font-weight: 500;
+  font-style: italic;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.lvl-card .nums {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lvl-card .nums > i {
+  font-style: normal;
+  font-weight: 600;
+  opacity: 0.6;
+}
+
+.lvl-card .pc {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lvl-card .pc em {
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1.05;
+}
+
+.lvl-card .pc small {
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.65;
+}
+
+.lvl-card .pc.gain em {
+  color: var(--leaf-dark);
 }
 
 .lvl-card .key {
@@ -1040,6 +1266,68 @@ body.pad .lvl-card .key {
   visibility: hidden;
 }
 
+/* Your bonuses, listed on the pause screen. */
+.held {
+  text-align: left;
+}
+
+.held:empty {
+  display: none;
+}
+
+.held p {
+  margin: 4px 0 6px;
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.7;
+}
+
+.held ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.held li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.held .ico {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 2px solid var(--wood-dark);
+  border-radius: 9px;
+  background: #fff center / 26px 26px no-repeat;
+  image-rendering: pixelated;
+}
+
+.held b {
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.held b small {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+.held .kind {
+  margin-left: 4px;
+  font-size: 10px;
+  vertical-align: 1px;
+}
+
 /* Phones: wide cards stacked, icon on the left. */
 @media (max-width: 600px) {
   .lvl-cards {
@@ -1054,6 +1342,14 @@ body.pad .lvl-card .key {
   }
   .lvl-card .txt {
     align-items: flex-start;
+  }
+  .lvl-card .tags {
+    justify-content: flex-start;
+  }
+  .lvl-card .odds {
+    flex-direction: row;
+    gap: 10px;
+    margin-top: 2px;
   }
   .lvl-card .ico {
     width: 56px;
@@ -1088,6 +1384,9 @@ body.pad .lvl-card .key {
   .lvl-card .txt {
     align-items: flex-start;
   }
+  .lvl-card .tags {
+    justify-content: flex-start;
+  }
   .lvl-card .ico {
     width: 44px;
     height: 44px;
@@ -1098,6 +1397,14 @@ body.pad .lvl-card .key {
   }
   .lvl-card .what {
     font-size: 13px;
+  }
+  .lvl-card .odds {
+    align-items: flex-start;
+    margin-top: 2px;
+    padding: 2px 8px;
+  }
+  .lvl-card .pc em {
+    font-size: 17px;
   }
   .lvl-cpu {
     margin-top: 6px;
@@ -1725,6 +2032,329 @@ body.touch #keys-hint {
   opacity: 1;
 }
 
+/* Your team: a slot per player (tap one to pick its animal), and the
+   picker, which takes the menu's place while it's open. */
+.team {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  padding: 4px;
+  border: 2px solid var(--wood-dark);
+  border-radius: 12px;
+  background: var(--cream-2);
+}
+
+.mate {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 2px 7px;
+  border: none;
+  border-radius: 8px;
+  background: var(--cream);
+  box-shadow: inset 0 -4px 0 rgba(74, 48, 32, 0.15);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.1;
+}
+
+.mate:active {
+  transform: translateY(1px);
+}
+
+body.pad .team .mate:focus {
+  outline-offset: -3px;
+}
+
+.mate .lead {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  width: 14px;
+  height: 14px;
+  background-size: cover;
+  image-rendering: pixelated;
+}
+
+.portrait {
+  display: block;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
+  border: 2px solid var(--wood-dark);
+  border-radius: 50%;
+  background: #cdeeff center / cover no-repeat;
+}
+
+/* The slot shows the head and shoulders. */
+.mate .portrait {
+  background-size: 160%;
+  background-position: 50% 20%;
+}
+
+.team.solo .mate {
+  flex-direction: row;
+  gap: 10px;
+  padding: 5px 10px 8px;
+}
+
+.team.solo .mate-name {
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.team.solo .pip-rows {
+  margin-left: auto;
+}
+
+/* Narrow and short phones: the name over the pips. */
+@media (max-width: 430px), (max-height: 560px) and (orientation: landscape) {
+  .team.solo .mate {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    justify-items: start;
+    align-items: center;
+    gap: 3px 10px;
+    padding: 5px 8px 8px;
+  }
+  .team.solo .portrait {
+    grid-row: span 2;
+  }
+  .team.solo .pip-rows {
+    margin-left: 0;
+  }
+}
+
+/* Short landscape phones: smaller slots, so Play stays on screen. */
+@media (max-height: 560px) and (orientation: landscape) {
+  .menu-wrap .card {
+    gap: 8px;
+  }
+  .mate .portrait {
+    width: 30px;
+    height: 30px;
+  }
+  .team:not(.solo) .mate-name {
+    font-size: 12px;
+  }
+}
+
+.pip-rows {
+  display: grid;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.pip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pip-row > span:first-child {
+  width: 42px;
+  text-align: left;
+}
+
+.pips {
+  display: flex;
+  gap: 2px;
+}
+
+.pips i,
+.picker-key i {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--wood-dark);
+  border-radius: 3px;
+  background: #fff;
+}
+
+.pips i.on,
+.picker-key i {
+  background: var(--c);
+}
+
+.s-sniper {
+  --c: var(--flame);
+}
+
+.s-dribble {
+  --c: var(--grape);
+}
+
+.s-defend {
+  --c: var(--leaf);
+}
+
+.picker {
+  width: min(660px, 100%);
+  gap: 10px;
+}
+
+.picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.picker h2 {
+  font-size: 30px;
+}
+
+.picker-sub {
+  margin: -4px 0 0;
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.picker-sub:empty {
+  display: none;
+}
+
+.picker-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.picker-key li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.picker-key i {
+  display: block;
+  flex: none;
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px 10px;
+  padding-top: 6px;
+}
+
+.pick-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 6px 11px;
+  border: 3px solid var(--wood-dark);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: inset 0 -5px 0 rgba(74, 48, 32, 0.1), 0 4px 0 rgba(74, 48, 32, 0.3);
+  transition: transform 0.12s;
+}
+
+.pick-card:hover {
+  transform: translateY(-3px);
+}
+
+.pick-card:active {
+  transform: translateY(1px);
+}
+
+.pick-card[aria-pressed="true"] {
+  background: #fff6cc;
+  border-color: #b98200;
+}
+
+.pick-card .portrait {
+  width: 84px;
+  height: 84px;
+  border-radius: 14px;
+}
+
+.pick-card b {
+  font-family: var(--font-pixel);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* Sits on the card's top edge: this slot's pick, or a teammate's. */
+.pick-card .badge {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--leaf);
+  color: #fff;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pick-card[aria-pressed="true"] .badge {
+  background: #e0a000;
+}
+
+/* Phones: wide cards stacked, the portrait on the left. */
+@media (max-width: 600px) {
+  .picker h2 {
+    font-size: 26px;
+  }
+  .picker-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding-top: 0;
+  }
+  .pick-card {
+    flex-direction: row;
+    gap: 12px;
+    padding: 6px 12px 9px 8px;
+  }
+  .pick-card .portrait {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    background-size: 160%;
+    background-position: 50% 20%;
+  }
+  .pick-name {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .pick-card .badge {
+    position: static;
+    transform: none;
+  }
+  .pick-card .pip-rows {
+    margin-left: auto;
+  }
+}
+
+@media (max-height: 560px) and (orientation: landscape) {
+  .pick-card .portrait {
+    width: 60px;
+    height: 60px;
+  }
+}
+
 .primary,
 .ghost {
   min-height: 48px;
@@ -1816,6 +2446,14 @@ body.touch #keys-hint {
 
 .how .green {
   color: var(--leaf-dark);
+}
+
+.how .chips {
+  color: #3a7bb0;
+}
+
+.how .mult {
+  color: #d63c30;
 }
 
 .how dd {
@@ -1986,7 +2624,9 @@ kbd {
   .lvbox.ready,
   .slot::before,
   .slot.lose,
-  .side.fire .sc {
+  .side.fire .sc,
+  .mo.low b,
+  .mo.bump {
     animation-duration: 0.01s;
     animation-iteration-count: 1;
   }

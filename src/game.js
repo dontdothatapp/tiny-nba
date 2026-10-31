@@ -13,9 +13,11 @@ import {
   DEFENSE,
   LEVELS,
   bellsForLevel,
+  MOMENTUM,
   MODS,
   MODES,
   DIFFICULTY,
+  PROFILE,
   PALETTE,
   distToHoop,
   isBeyondArc,
@@ -29,8 +31,9 @@ import {
 import { Player } from './player.js';
 import { Ball } from './ball.js';
 import { thinkAI } from './ai.js';
-import { scoreShot, needFor, stripCounts, shuffledStrip, aiReels } from './scoring.js';
+import { scoreShot, needFor, momentumNeed, stripCounts, shuffledStrip, aiReels } from './scoring.js';
 import { rollOffers, takeOffer, flagOf } from './charms.js';
+import { rating } from './animals.js';
 
 const tmp = new THREE.Vector3();
 const MOD_DEFAULTS = { ...MODS };
@@ -105,7 +108,7 @@ export class Game {
     this.cue = { steal: false, block: false, canSteal: false, jump: false };
   }
 
-  start({ mode = '1v1', difficulty = 'pro', target = 11, demo = false }) {
+  start({ mode = '1v1', difficulty = 'pro', target = 11, demo = false, roster = [] }) {
     for (const p of this.players) {
       this.scene.remove(p.group);
       p.dispose();
@@ -141,23 +144,31 @@ export class Game {
       streak: 0,
       fire: 0,
       heat: 0,
+      momentum: 0, // stacks from good plays, spent on the next jump shot
+      momentumUntil: 0, // game time when they run out
       bells: 0, // progress towards the next level
       level: 1,
       pending: 0, // level-ups waiting to be picked at the next check
       charms: [],
       colors: PALETTE.teams[t],
       players: [],
-      stats: { fga: 0, fgm: 0, twoA: 0, twoM: 0, dunks: 0, blocks: 0, steals: 0, jinxes: 0, best: 0 },
+      stats: { fga: 0, fgm: 0, twoA: 0, twoM: 0, dunks: 0, blocks: 0, steals: 0, jinxes: 0, ankles: 0, best: 0 },
     }));
     this.players = [];
     for (const team of this.teams) {
       for (let s = 0; s < this.size; s++) {
+        // Your team plays the animals you picked ({ species, fur } each).
+        // The CPU's are random, never twice in a team, and may match yours:
+        // the kits tell them apart.
+        const mine = team.idx === this.humanTeam ? roster[s] : null;
         const p = new Player({
           team: team.idx,
           slot: s,
           number: JERSEY_NUMBERS[team.idx][s],
           colors: team.colors,
           seed: seedBase + team.idx * 3 + s,
+          species: mine?.species,
+          fur: mine?.fur,
         });
         team.players.push(p);
         this.players.push(p);
@@ -257,6 +268,13 @@ export class Game {
       level: you.level - you.pending + 1,
       offers,
       cpuPicks,
+      // What the cards need to rate each offer on a typical shot.
+      team: {
+        charms: you.charms,
+        slip: this.diff.slip + this.teamSum(you, 'slip'),
+        behind: you.score < this.teams[1 - you.idx].score,
+        makes: you.stats.fgm,
+      },
       done: (offer) => {
         you.pending--;
         takeOffer(you.charms, offer);
@@ -548,6 +566,9 @@ export class Game {
     if (this.phase === 'idle' || this.paused) return;
     this.time += dt;
     this.phaseT += dt;
+    // Momentum runs out a while after the last good play (game time, so slow
+    // motion doesn't drain it).
+    for (const t of this.teams) if (t.momentum && this.time >= t.momentumUntil) t.momentum = 0;
     if (this.phase === 'check' && this.phaseT > this.checkDur) {
       this.phase = 'live';
       this.phaseT = 0;
@@ -644,20 +665,26 @@ export class Game {
     const d = distToHoop(p.pos.x, p.pos.z, h);
     const two = isBeyondArc(p.pos.x, p.pos.z, h);
     const contest = this.contest(p);
-    return {
+    const ctx = {
       d,
       two,
       contest,
-      need: needFor({ d, two, contest, hoop: MODS.hoop }),
+      // A sniper's NEED is a little lower, still in steps of 5.
+      need: Math.max(5, Math.round((needFor({ d, two, contest, hoop: MODS.hoop }) * rating(p, 'sniper', PROFILE.sniper.need)) / 5) * 5),
       charms: team.charms,
       behind: team.score < other.score,
       makes: team.stats.fgm,
     };
+    // Momentum lowers the NEED on top; the slot shows the old one struck out.
+    ctx.needFrom = ctx.need;
+    ctx.momentum = team.momentum;
+    ctx.need = momentumNeed(ctx.need, ctx.momentum);
+    return ctx;
   }
 
   aiSkill(p) {
     const fire = this.teams[p.team].fire > 0 ? 0.08 : 0;
-    return clamp(this.diffFor(p).aiReel + fire, 0.2, 0.95);
+    return clamp(this.diffFor(p).aiReel * rating(p, 'sniper', PROFILE.sniper.aiReel) + fire, 0.2, 0.95);
   }
 
   // How often the CPU's reels would beat the NEED from here (for shot choice).
@@ -680,7 +707,7 @@ export class Game {
   jinxer(shooter) {
     const c = this.controlled;
     if (!c || this.humanTeam < 0 || c.team === shooter.team) return null;
-    const range = SLOT.jinxRange + this.teamSum(this.teams[c.team], 'jinxRange');
+    const range = SLOT.jinxRange * rating(c, 'defend', PROFILE.defend.jinxRange) + this.teamSum(this.teams[c.team], 'jinxRange');
     return Math.hypot(c.pos.x - shooter.pos.x, c.pos.z - shooter.pos.z) <= range ? c : null;
   }
 
@@ -710,22 +737,26 @@ export class Game {
     this.scheduleContests(p, 2.6);
     const team = this.teams[p.team];
     const counts = stripCounts(team.charms, { fire: team.fire > 0 });
+    // The whole momentum stack goes on this shot (ctx has it), made or missed.
+    team.momentum = 0;
     const score = (syms) => scoreShot(syms, ctx);
     this.slotShooter = p;
     this.ui.hideBanner();
 
     if (p.human) {
       const strips = [0, 1, 2].map(() => shuffledStrip(counts));
-      const base = (6.5 + ctx.d * 0.45 + ctx.contest * 3.5) * this.diff.reelSpeed * this.teamMult(team, 'reelSpeed');
+      const base = (6.5 + ctx.d * 0.45 + ctx.contest * 3.5) * this.diff.reelSpeed * this.teamMult(team, 'reelSpeed') * rating(p, 'sniper', PROFILE.sniper.reelSpeed);
       this.slot.open({
         mode: 'shoot',
         title: ctx.two ? '2 POINTER' : '1 POINTER',
         need: ctx.need,
+        needFrom: ctx.needFrom,
         hint: 'Stop the reels one by one',
         strips,
         speeds: [base, base * 1.08, base * 1.16],
         slip: this.diff.slip + this.teamSum(team, 'slip'),
         score,
+        charms: ctx.charms,
         onDone: (syms, res) => this.resolveShot(p, res, { syms }),
       });
       return;
@@ -747,12 +778,14 @@ export class Game {
           mode: 'jinx',
           title: 'JINX IT!',
           need: ctx.need,
+          needFrom: ctx.needFrom,
           hint: 'Stop their last reel on a dud',
           strips: [shuffledStrip(counts), shuffledStrip(counts), shuffledStrip(loaded)],
           speeds: [14, 14, (7.5 + dist * 2.4) * this.diff.reelSpeed * slow],
           preset: [syms[0], syms[1], null],
           aiSlip: this.diffFor(p).aiSlip,
           score,
+          charms: ctx.charms,
           onDone: (s2, res) => {
             if (!res.made && this.jinxBlock(p, j)) return;
             this.resolveShot(p, res, { jinxer: j, syms: s2 });
@@ -805,7 +838,7 @@ export class Game {
       const d = Math.hypot(q.pos.x - shooter.pos.x, q.pos.z - shooter.pos.z);
       if (d > range) continue;
       const diff = this.diffFor(q);
-      if (Math.random() < diff.contest) q.pendingJump = rand(0.06, 0.2) + (1 - diff.contest) * 0.12;
+      if (Math.random() < diff.contest * rating(q, 'defend', PROFILE.defend.contest)) q.pendingJump = rand(0.06, 0.2) + (1 - diff.contest) * 0.12;
     }
   }
 
@@ -877,6 +910,7 @@ export class Game {
       } else {
         const jt = this.teams[jinxer.team];
         jt.stats.jinxes++;
+        this.gainMomentum(jt, MOMENTUM.jinx, jinxer);
         jinxer.setExpression('happy', 1.6);
         this.addBells(jt, 1, tmp.set(jinxer.pos.x, HEIGHTS.head, jinxer.pos.z));
         this.crowdReact(jinxer.team, 0.8);
@@ -1048,7 +1082,7 @@ export class Game {
       return;
     }
     h.shieldT = (h.shieldT || 0) + dt;
-    if (h.shieldT >= (h.human ? 0.16 : this.diffFor(h).shieldLag)) {
+    if (h.shieldT >= (h.human ? 0.16 : this.diffFor(h).shieldLag) * rating(h, 'dribble', PROFILE.dribble.shieldLag)) {
       h.dribbleSide = want;
       h.shieldT = 0;
     }
@@ -1063,10 +1097,11 @@ export class Game {
     const t = h.action?.type;
     if (t === 'shot' || t === 'dunk' || t === 'hang' || t === 'hold') return { ...no, locked: true };
     const extra = this.teamSum(this.teams[p.team], 'stealReach');
+    const k = rating(p, 'defend', PROFILE.defend.stealReach);
     const dh = Math.hypot(h.pos.x - p.pos.x, h.pos.z - p.pos.z);
     const db = Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z);
-    const inRange = dh <= DEFENSE.stealRange + extra;
-    const exposed = inRange && t !== 'juke' && db <= DEFENSE.stealReach + extra && db < dh - DEFENSE.stealMargin;
+    const inRange = dh <= DEFENSE.stealRange * k + extra;
+    const exposed = inRange && t !== 'juke' && db <= DEFENSE.stealReach * k + extra && db < dh - DEFENSE.stealMargin;
     return { inRange, exposed, dh };
   }
 
@@ -1090,7 +1125,7 @@ export class Game {
     p.facing = Math.atan2(dx, dz);
     const lunge = { dx: dx / d, dz: dz / d };
     this.fx.swipe(p.pos, p.facing);
-    const chance = st.exposed ? DEFENSE.stealGood : DEFENSE.stealBad + this.teamSum(team, 'stealBonus');
+    const chance = st.exposed ? DEFENSE.stealGood * rating(p, 'defend', PROFILE.defend.stealGood) : DEFENSE.stealBad * rating(h, 'dribble', PROFILE.dribble.shielded) + this.teamSum(team, 'stealBonus');
     const yours = p.team === this.humanTeam || this.demo;
     if (Math.random() < chance) {
       h.hasBall = false;
@@ -1100,6 +1135,7 @@ export class Game {
       this.giveBall(p);
       p.action = { type: 'steal', t: 0, dur: 0.24, ...lunge };
       team.stats.steals++;
+      this.gainMomentum(team, MOMENTUM.steal, p);
       p.setExpression('happy', 1.2);
       this.ui.popup('STOLEN!', head(p), yours ? 'q-hype' : 'q-bad');
       this.addBells(team, 1, tmp.set(p.pos.x, HEIGHTS.head + 0.9, p.pos.z));
@@ -1128,7 +1164,7 @@ export class Game {
       if (jumpShot && !q.human) continue;
       const dh = Math.hypot(q.pos.x - ball.x, q.pos.z - ball.z);
       // The CPU needs better timing and position than you do.
-      const range = q.human ? DEFENSE.blockRange : 0.8;
+      const range = (q.human ? DEFENSE.blockRange : 0.8) * rating(q, 'defend', PROFILE.defend.blockRange);
       const reach = q.human ? DEFENSE.blockHeight : 0.4;
       if (q.airborne && q.y + HEIGHTS.handsUp >= ball.y - reach && dh <= range) return q;
     }
@@ -1137,7 +1173,7 @@ export class Game {
     const dh = Math.hypot(c.pos.x - ball.x, c.pos.z - ball.z);
     if (dh > DEFENSE.blockAlert + 1) return null;
     const at = tmp.set(c.pos.x, c.y + HEIGHTS.head + 0.35, c.pos.z);
-    if (c.airborne && dh > DEFENSE.blockRange) this.ui.popup('TOO FAR', at, 'q-miss');
+    if (c.airborne && dh > DEFENSE.blockRange * rating(c, 'defend', PROFILE.defend.blockRange)) this.ui.popup('TOO FAR', at, 'q-miss');
     else if (c.airborne) this.ui.popup(c.vy > 0 ? 'TOO LATE' : 'TOO EARLY', at, 'q-miss');
     else if (this.time - (c.jumpT ?? -9) < 1) this.ui.popup('TOO EARLY', at, 'q-miss');
     return null;
@@ -1199,7 +1235,7 @@ export class Game {
     const d = Math.hypot(q.pos.x - shooter.pos.x, q.pos.z - shooter.pos.z);
     if (d > DEFENSE.jinxBlockRange) return false;
     const k = d / DEFENSE.jinxBlockRange;
-    const chance = DEFENSE.jinxBlockNear + (DEFENSE.jinxBlockFar - DEFENSE.jinxBlockNear) * k + (q.airborne ? DEFENSE.jinxBlockAir : 0);
+    const chance = (DEFENSE.jinxBlockNear + (DEFENSE.jinxBlockFar - DEFENSE.jinxBlockNear) * k + (q.airborne ? DEFENSE.jinxBlockAir : 0)) * rating(q, 'defend', PROFILE.defend.jinxBlock);
     if (Math.random() >= chance) return false;
     if (!q.airborne) {
       if (q.action?.type !== 'reach') q.action = null;
@@ -1215,7 +1251,7 @@ export class Game {
   juke(p, dir) {
     if (!p.hasBall || p.cool.juke > 0 || p.airborne) return;
     if (p.action && p.action.type !== 'hold') return;
-    p.cool.juke = 1.0;
+    p.cool.juke = 1.0 * rating(p, 'dribble', PROFILE.dribble.jukeCool);
     const HOOP = this.hoopOf(p.team);
     let ux = HOOP.x - p.pos.x;
     let uz = HOOP.z - p.pos.z;
@@ -1240,7 +1276,8 @@ export class Game {
       const qz = q.pos.z - p.pos.z;
       const d = Math.hypot(qx, qz);
       if (d > 2.1 || (qx * ux + qz * uz) / (d || 1) < 0.2) continue;
-      const resist = q.human ? 0.75 : this.diffFor(q).ankleResist;
+      // A good dribbler drops defenders more often.
+      const resist = 1 - (1 - (q.human ? 0.75 : this.diffFor(q).ankleResist)) * rating(p, 'dribble', PROFILE.dribble.ankles);
       if (Math.random() > resist) {
         q.action = { type: 'stumble', t: 0, dur: q.human ? 0.5 : 0.85 };
         q.pendingJump = -1;
@@ -1253,6 +1290,10 @@ export class Game {
         this.audio.oof();
         this.audio.call('ANKLES!');
         this.crowdReact(p.team, 0.5);
+        // Every defender dropped counts, but momentum comes once per juke.
+        this.teams[p.team].stats.ankles++;
+        if (!p.action.ankles) this.gainMomentum(this.teams[p.team], MOMENTUM.ankles, p);
+        p.action.ankles = true;
       } else if (!q.human) {
         q.brain.lagBoost = 0.25;
       }
@@ -1333,6 +1374,7 @@ export class Game {
     b.rimOn = true;
     b.setTrail(false);
     this.teams[q.team].stats.blocks++;
+    this.gainMomentum(this.teams[q.team], MOMENTUM.block, q);
     this.blockAlert = null;
     q.setExpression('happy', 1.2);
     this.ui.popup(label, tmp.set(b.pos.x, b.pos.y + 0.6, b.pos.z), q.team === this.humanTeam || this.demo ? 'q-hype' : 'q-bad');
@@ -1365,6 +1407,16 @@ export class Game {
   fireOff(team) {
     team.fire = 0;
     this.ui.setFire(team.idx, false);
+  }
+
+  // A good play on defence or with the ball: stacks that make the team's next
+  // jump shot easier. Every new one restarts the clock.
+  gainMomentum(team, n, by) {
+    team.momentum = Math.min(MOMENTUM.max, team.momentum + n);
+    team.momentumUntil = this.time + MOMENTUM.last;
+    if (team.idx !== this.humanTeam) return;
+    this.ui.popup('+MOMENTUM', tmp.set(by.pos.x, by.y + HEIGHTS.chest + 0.5, by.pos.z), 'q-momentum');
+    this.audio.scoreTick(team.momentum * 4, 'x');
   }
 
   // ---- simulation -------------------------------------------------------
@@ -1459,6 +1511,7 @@ export class Game {
           if (Math.random() < chance) {
             this.giveBall(q);
             this.teams[q.team].stats.steals++;
+            this.gainMomentum(this.teams[q.team], MOMENTUM.pickoff, q);
             q.setExpression('happy', 1);
             this.ui.popup('PICKED OFF!', tmp.set(q.pos.x, HEIGHTS.head, q.pos.z), 'q-hype');
             this.hitstop(0.06);
@@ -1542,6 +1595,7 @@ export class Game {
     for (const p of other.players) p.setExpression('sad', 1.2);
 
     if (other.fire > 0) this.fireOff(other);
+    other.momentum = 0;
     other.streak = 0;
     team.streak++;
     this.addBells(team, s.two ? 3 : 2);

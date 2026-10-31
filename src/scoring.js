@@ -3,6 +3,7 @@
 // shot's NEED. Pure functions: no DOM, no three.js.
 
 import { flagOf } from './charms.js';
+import { MOMENTUM } from './config.js';
 
 export const SYMBOLS = {
   ball: { chips: 12 },
@@ -21,6 +22,9 @@ export const HANDS = {
 };
 
 export const BASE_STRIP = { ball: 5, star: 2, bell: 3, bomb: 2 };
+
+// Momentum's count-up line: named and drawn like a bonus.
+const MOMENTUM_DEF = { id: 'momentum', name: 'Momentum', icon: 'sparkle' };
 
 // Which hand three symbols make. Wilds join the biggest group; bombs never
 // pair up.
@@ -80,6 +84,12 @@ export function scoreShot(syms, ctx) {
     apply(e);
     steps.push({ kind: 'charm', charm: c, ...e });
   }
+  // Momentum comes last, shaped like a bonus so the count-up names it.
+  if (ctx.momentum) {
+    const e = { xmult: MOMENTUM.xmult[ctx.momentum] };
+    apply(e);
+    steps.push({ kind: 'charm', charm: { def: MOMENTUM_DEF, level: ctx.momentum }, ...e });
+  }
   mult = Math.round(mult * 10) / 10;
   const power = Math.floor(chips * mult);
   const bombs = syms.filter((s) => s === 'bomb').length;
@@ -102,6 +112,12 @@ export function needFor({ d, two, contest, hoop = 1 }) {
   const base = d < 4.5 ? 75 : !two ? 100 : d < 8.5 ? 140 : 200;
   const v = base * (1 + 0.9 * contest) * (hoop > 1 ? 0.6 : 1);
   return Math.max(5, Math.round(v / 5) * 5);
+}
+
+// Momentum stacks lower the NEED a little more each.
+export function momentumNeed(need, stacks = 0) {
+  if (!stacks) return need;
+  return Math.max(5, Math.round((need * MOMENTUM.need[stacks]) / 5) * 5);
 }
 
 export function stripCounts(charms = [], { fire = false } = {}) {
@@ -135,4 +151,103 @@ export function aiReels(skill, counts, rnd = Math.random) {
   const syms = [first];
   for (let i = 1; i < 3; i++) syms.push(rnd() < skill ? (counts[want] ? want : 'ball') : pickAny());
   return syms;
+}
+
+// ---- rating symbols and bonuses (value tags on the reels, level-up cards)
+
+// What one landed symbol adds with the team's bonuses: the same sums
+// scoreShot makes for it. { chips, mult, xmult }
+export function symbolValue(sym, charms = []) {
+  const bombMult = charms.reduce((v, c) => flagOf(c, 'bombMult') ?? v, undefined);
+  const v = { chips: 0, mult: 0, xmult: 1 };
+  const add = (d) => {
+    if (!d) return;
+    v.chips += d.chips || 0;
+    v.mult += d.mult || 0;
+    if (d.xmult) v.xmult *= d.xmult;
+  };
+  add(sym === 'bomb' && bombMult !== undefined ? { mult: bombMult } : SYMBOLS[sym]);
+  for (const c of charms) add(c.def.symbol?.(sym, { charms, syms: [sym] }, c.level));
+  return v;
+}
+
+// What the shooter's next reel slips towards, given the reels stopped so
+// far: more of the first ball or star, or a wild.
+export function wantedNext(done) {
+  const core = done.find((s) => s !== 'flame' && s !== 'leaf' && s !== 'bomb' && s !== 'bell');
+  if (core) return [core, 'flame', 'leaf'];
+  return ['ball', 'star', 'flame', 'leaf'];
+}
+
+// How a person stops one reel, roughly: at a random cell, then the reel
+// slips up to `slip` cells on to the first symbol it wants (the way
+// SlotMachine.stopReel() does). On a shuffled strip the cells from the stop
+// on are a random draw, so the odds come out exact: the first wanted symbol
+// in those slip + 1 cells if there is one, else whatever it stopped on.
+function reelOdds(counts, want, slip) {
+  const L = Object.values(counts).reduce((a, n) => a + n, 0);
+  const nWant = want.reduce((a, s) => a + (counts[s] || 0), 0);
+  let none = 1;
+  for (let k = 0; k <= slip; k++) none *= Math.max(0, L - nWant - k) / (L - k);
+  const out = [];
+  for (const [s, n] of Object.entries(counts)) {
+    if (n > 0) out.push([s, want.includes(s) ? ((1 - none) * n) / nWant : (none * n) / (L - nWant)]);
+  }
+  return out;
+}
+
+// A shot's chance to go in, and to earn a bonus point, with the stops above.
+// It walks every way the three reels can land (a few hundred), so it's the
+// limit of a Monte Carlo: no noise, and well under a millisecond.
+export function shotOdds(counts, ctx, slip) {
+  let made = 0;
+  let extra = 0;
+  const walk = (syms, p) => {
+    if (syms.length === 3) {
+      const r = scoreShot(syms, ctx);
+      if (r.made) made += p;
+      if (r.bonus) extra += p;
+      return;
+    }
+    for (const [s, q] of reelOdds(counts, wantedNext(syms), slip)) walk([...syms, s], p * q);
+  };
+  walk([], 1);
+  return { made, extra };
+}
+
+// Shots a level-up card rates a bonus on, easiest first.
+const RATE_SHOTS = [
+  { name: 'Open 1-pointer', d: 6, two: false, contest: 0 },
+  { name: 'Open 2-pointer', d: 7, two: true, contest: 0 },
+  { name: 'Deep 2-pointer', d: 9, two: true, contest: 0 },
+  { name: 'Guarded 2-pointer', d: 7, two: true, contest: 1 },
+  { name: 'Guarded deep 2-pointer', d: 9, two: true, contest: 1 },
+];
+
+// A level-up card's effect on a typical shot: the chance without and with
+// the offer, over the team's own reels and bonuses (fire left out, it only
+// lasts three shots). It rates an open 1-pointer (NEED 100), and moves on to
+// harder shots while the team already makes that one 4 times in 5, so the
+// gain still shows. The bonus's `odds`: { two } starts at the 2-pointer,
+// { behind } assumes you're behind, { makes } rates Snowball at one basket
+// at least, { points } rates the bonus-point chance instead of the make.
+// team: { charms, slip, behind, makes }. Null for bonuses the maths can't see.
+export function offerOdds(offer, { charms = [], slip = 1, behind = false, makes = 0 } = {}) {
+  const o = offer.def.odds;
+  if (!o) return null;
+  const now = charms.map((c) => ({ def: c.def, level: c.level }));
+  const held = now.find((c) => c.def === offer.def);
+  const next = held ? now.map((c) => (c === held ? { def: c.def, level: offer.level } : c)) : [...now, { def: offer.def, level: offer.level }];
+  const state = { behind: !!o.behind || behind, makes: o.makes ? Math.max(1, makes) : makes };
+  const rate = (list, shot) => {
+    const r = shotOdds(stripCounts(list), { ...state, two: shot.two, need: shot.need, charms: list }, slip);
+    return o.points ? r.extra : r.made;
+  };
+  for (let i = o.two ? 1 : 0; ; i++) {
+    const shot = { ...RATE_SHOTS[i], need: needFor(RATE_SHOTS[i]) };
+    const before = rate(now, shot);
+    if (o.points || before < 0.8 || i === RATE_SHOTS.length - 1) {
+      return { ...state, shot: shot.name, two: shot.two, need: shot.need, points: !!o.points, before, after: rate(next, shot) };
+    }
+  }
 }

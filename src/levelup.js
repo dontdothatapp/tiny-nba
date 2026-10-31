@@ -1,6 +1,35 @@
 import { iconURL } from './icons.js';
+import { offerOdds } from './scoring.js';
 
 const $ = (s) => document.querySelector(s);
+const pc = (x) => `${Math.round(x * 100)}%`;
+
+// What a card says it's worth: a chance on a typical shot without and with
+// it (LV 1 and LV 2 for a power-up), or a plain note when the shot maths
+// can't see it.
+function oddsHTML(o, team) {
+  const r = offerOdds(o, team);
+  if (!r) return o.def.note ? `<span class="odds note">${o.def.note}</span>` : '';
+  let shot = r.shot;
+  if (r.points) shot = `Bonus point, ${shot.toLowerCase()}`;
+  else if (o.def.odds.behind) shot += ' while behind';
+  else if (o.def.odds.makes) shot += ` after ${r.makes} basket${r.makes > 1 ? 's' : ''}`;
+  const [was, will] = o.upgrade ? ['LV 1', 'LV 2'] : ['now', 'with it'];
+  const up = Math.round(r.after * 100) > Math.round(r.before * 100) ? ' gain' : '';
+  // Never break "1-pointer" at its hyphen.
+  shot = shot.replace(/\d-pointer/g, '<span class="nw">$&</span>');
+  return `<span class="odds"><small>${shot}</small><span class="nums"><span class="pc"><em>${pc(r.before)}</em><small>${was}</small></span><i>→</i><span class="pc after${up}"><em>${pc(r.after)}</em><small>${will}</small></span></span></span>`;
+}
+
+// The bonuses you hold and what each does at its level, for the pause screen.
+export function heldHTML(charms = []) {
+  if (!charms.length) return '';
+  const rows = charms.map((c) => {
+    const kind = c.def.kind ? ` <span class="kind k-${c.def.kind.toLowerCase()}">${c.def.kind}</span>` : '';
+    return `<li><i class="ico" style="background-image:url(${iconURL(c.def.icon)})"></i><span><b>${c.def.name} <small>LV ${c.level}</small></b>${kind}<br>${c.def.text?.(c.level) ?? ''}</span></li>`;
+  });
+  return `<p>Your bonuses</p><ul>${rows.join('')}</ul>`;
+}
 
 // The level-up pick: three bonus cards, tap one and play on. Number keys
 // 1-3 pick too, and arrow keys move between the cards.
@@ -27,8 +56,9 @@ export class LevelUp {
     });
   }
 
-  // { level, offers: [{ def, level, upgrade }], cpuPicks, onPick(offer) }
-  open({ level, offers, cpuPicks, onPick }) {
+  // { level, offers: [{ def, level, upgrade }], cpuPicks,
+  //   team: { charms, slip, behind, makes } (to rate the offers), onPick(offer) }
+  open({ level, offers, cpuPicks, team, onPick }) {
     this.offers = offers;
     this.onPick = onPick;
     this.open_ = true;
@@ -39,8 +69,9 @@ export class LevelUp {
       const b = document.createElement('button');
       b.className = `lvl-card${o.upgrade ? ' up' : ''}`;
       b.style.setProperty('--i', i);
+      const kind = o.def.kind ? `<span class="kind k-${o.def.kind.toLowerCase()}">${o.def.kind}</span>` : '';
       b.innerHTML = `<i class="ico" style="background-image:url(${iconURL(o.def.icon)})"></i>
-        <span class="txt"><span class="tag">${o.upgrade ? 'Power up · LV 2' : 'New'}</span><b>${o.def.name}</b><span class="what">${o.def.text(o.level)}</span></span>
+        <span class="txt"><span class="tags"><span class="tag">${o.upgrade ? 'Power up · LV 2' : 'New'}</span>${kind}</span><b>${o.def.name}</b><span class="what">${o.def.text(o.level)}</span>${oddsHTML(o, team)}</span>
         <kbd class="key">${i + 1}</kbd>`;
       b.addEventListener('click', () => this.pick(i));
       this.cards.appendChild(b);
